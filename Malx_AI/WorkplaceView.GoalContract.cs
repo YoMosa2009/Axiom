@@ -17,13 +17,18 @@ namespace Malx_AI
             public List<string> AcceptanceChecks { get; init; } = new();
             public List<string> Assumptions { get; init; } = new();
             public string Environment { get; init; } = string.Empty;
+            /// <summary>The user's request word for word.</summary>
+            public string UserWords { get; init; } = string.Empty;
+            /// <summary>Rules the user set in earlier turns (<see cref="ConstraintLedger"/>).</summary>
+            public string StandingRules { get; init; } = string.Empty;
         }
 
         private static CouncilGoalContract BuildCouncilGoalContract(
             CouncilRunContext context,
             PreFlightDecomposition decomposition,
             bool webSearchEnabled,
-            int projectKnowledgeEntries)
+            int projectKnowledgeEntries,
+            string standingRules = "")
         {
             string goal = NormalizeContractText(string.IsNullOrWhiteSpace(context.Objective)
                 ? context.UserPrompt
@@ -159,7 +164,9 @@ namespace Malx_AI
                 Constraints = constraints,
                 AcceptanceChecks = checks.Distinct(StringComparer.OrdinalIgnoreCase).Take(12).ToList(),
                 Assumptions = assumptions,
-                Environment = environment
+                Environment = environment,
+                UserWords = context.UserPrompt ?? string.Empty,
+                StandingRules = standingRules ?? string.Empty
             };
         }
 
@@ -179,6 +186,14 @@ namespace Malx_AI
             AppendContractList(body, "SAFE ASSUMPTIONS", contract.Assumptions, "S");
 
             body.AppendLine("PRIORITY: satisfy the goal and every requirement, obey constraints, then pass every acceptance check.");
+            // The fixed handoff parts every stage gets (CouncilHandoff): when it is done, the
+            // user's own words when the goal line is a shortened version, and standing rules.
+            body.AppendLine(CouncilHandoff.DoneWhen(contract.AcceptanceChecks.Count, contract.Deliverable));
+            string exactWords = CouncilHandoff.ExactWords(contract.UserWords, contract.Goal);
+            if (exactWords.Length > 0)
+                body.AppendLine(exactWords);
+            if (!string.IsNullOrWhiteSpace(contract.StandingRules))
+                body.AppendLine(contract.StandingRules.Trim());
             return BuildLabeledBlock("TASK CONTRACT - SOURCE OF TRUTH", body.ToString().Trim());
         }
 

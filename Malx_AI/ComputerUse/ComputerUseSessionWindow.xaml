@@ -3,37 +3,29 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Computer Use" FontFamily="{DynamicResource AppUiFont}"
         Icon="pack://application:,,,/Malx_AI;component/Assets/AxiomLogo.ico"
-        Width="336"
-        Height="432"
-        MinWidth="288"
-        MinHeight="320"
+        Width="372"
+        Height="520"
+        MinWidth="300"
+        MinHeight="360"
         WindowStyle="None"
-        ResizeMode="CanResize"
+        ResizeMode="CanResizeWithGrip"
         AllowsTransparency="True"
         Background="Transparent"
         Topmost="True"
         ShowInTaskbar="True"
         ShowActivated="False">
     <Window.Resources>
-        <!-- Axiom's own palette. This panel previously used a cool blue-grey scheme of its own,
-             which read as a different product floating over the app it belongs to. -->
-        <SolidColorBrush x:Key="HudShell" Color="#1A1917"/>
-        <SolidColorBrush x:Key="HudSurface" Color="#131211"/>
-        <SolidColorBrush x:Key="HudBorder" Color="#302D2A"/>
-        <SolidColorBrush x:Key="HudText" Color="#EDE8E3"/>
-        <SolidColorBrush x:Key="HudMuted" Color="#B0A89F"/>
-        <SolidColorBrush x:Key="HudFaint" Color="#8C857C"/>
-        <SolidColorBrush x:Key="HudAccent" Color="#B8924A"/>
-        <SolidColorBrush x:Key="HudStop" Color="#A8443A"/>
-        <SolidColorBrush x:Key="HudStopBorder" Color="#C2564A"/>
-
-        <Style TargetType="Button">
+        <!-- Theme brushes, so the panel follows whichever app theme is active. -->
+        <Style TargetType="Button" x:Key="HudButton">
             <Setter Property="FontFamily" Value="{DynamicResource AppUiFont}"/>
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="Foreground" Value="{DynamicResource NotebookTextBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource NotebookBorderBrush}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -41,18 +33,21 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6"
-                                Padding="8,0">
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center"
                                               VerticalAlignment="Center"
                                               RecognizesAccessKey="True"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Chrome" Property="Opacity" Value="0.92"/>
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.88"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Chrome" Property="Opacity" Value="0.82"/>
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.76"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.45"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -61,31 +56,23 @@
         </Style>
 
         <Style TargetType="RadioButton">
-            <Setter Property="Foreground" Value="{StaticResource HudText}"/>
+            <Setter Property="Foreground" Value="{DynamicResource DarkSecondaryBrush}"/>
             <Setter Property="FontFamily" Value="{DynamicResource AppUiFont}"/>
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <StackPanel Orientation="Horizontal" Background="Transparent">
-                            <Grid Width="13" Height="13" Margin="0,0,5,0" VerticalAlignment="Center">
-                                <Ellipse Stroke="{StaticResource HudFaint}" StrokeThickness="1.5" Fill="{StaticResource HudSurface}"/>
-                                <Ellipse x:Name="CheckMark"
-                                         Width="6"
-                                         Height="6"
-                                         Fill="{StaticResource HudAccent}"
-                                         Visibility="Collapsed"/>
-                            </Grid>
-                            <ContentPresenter VerticalAlignment="Center"
-                                              RecognizesAccessKey="True"/>
-                        </StackPanel>
+                        <Border x:Name="Pill" CornerRadius="10" Padding="9,2" Background="Transparent">
+                            <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                        </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="CheckMark" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SurfaceRaisedBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource NotebookTextBrush}"/>
                             </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Opacity" Value="0.92"/>
+                                <Setter Property="Foreground" Value="{DynamicResource NotebookTextBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -93,149 +80,189 @@
             </Setter>
         </Style>
 
-        <!-- One activity line: a short status word, then the sentence. The controller's own
-             "[TAG] text" strings are unchanged — this only decides how they are shown. -->
-        <DataTemplate x:Key="LogEntryTemplate">
-            <StackPanel Margin="0,0,0,9">
-                <Border Background="{Binding BadgeBackground}"
-                        CornerRadius="4"
-                        Padding="5,1"
-                        HorizontalAlignment="Left"
-                        Margin="0,0,0,3">
-                    <Border.Style>
-                        <Style TargetType="Border">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding HasBadge}" Value="False">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Border.Style>
-                    <TextBlock Text="{Binding Badge}"
-                               FontSize="9"
-                               FontWeight="SemiBold"
-                               Foreground="{Binding BadgeForeground}"/>
+        <!-- One transcript item. Kind decides the look: the user's own message (right, accent
+             bubble), the model's reasoning (plain text), an action (compact tool row), or a quiet
+             status line with an optional badge. -->
+        <DataTemplate x:Key="TranscriptTemplate">
+            <Grid Margin="0,0,0,8">
+                <!-- User message -->
+                <Border x:Name="UserBubble" Visibility="Collapsed" HorizontalAlignment="Right" MaxWidth="270"
+                        Background="{DynamicResource AccentSoftBrush}" CornerRadius="12,12,4,12" Padding="10,6">
+                    <TextBlock Text="{Binding Body}" FontSize="12" TextWrapping="Wrap" LineHeight="17"
+                               Foreground="{DynamicResource NotebookTextBrush}"/>
                 </Border>
-                <TextBlock Text="{Binding Body}"
-                           FontSize="11"
-                           Foreground="{StaticResource HudMuted}"
-                           TextWrapping="Wrap"
-                           LineHeight="16"/>
-            </StackPanel>
+
+                <!-- Model reasoning -->
+                <TextBlock x:Name="ThoughtText" Visibility="Collapsed" Text="{Binding Body}" FontSize="12"
+                           TextWrapping="Wrap" LineHeight="17" Foreground="{DynamicResource NotebookTextBrush}"/>
+
+                <!-- Action / tool row -->
+                <Border x:Name="ActionRow" Visibility="Collapsed" Background="{DynamicResource SurfaceSunkenBrush}"
+                        BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1"
+                        CornerRadius="8" Padding="8,5">
+                    <DockPanel>
+                        <Path DockPanel.Dock="Left" Width="12" Height="12" Stretch="Uniform" Margin="0,1,8,0"
+                              VerticalAlignment="Top" Fill="{DynamicResource PrimaryAccentBrush}"
+                              Data="M3,2 L3,19 L7.5,14.5 L11,21 L13.5,19.8 L10,13.5 L16,13.5 Z"/>
+                        <StackPanel>
+                            <TextBlock Text="{Binding Badge}" FontSize="11.5" FontWeight="SemiBold"
+                                       FontFamily="Cascadia Mono, Consolas" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource NotebookTextBrush}"/>
+                            <TextBlock x:Name="ActionDetail" Text="{Binding Body}" FontSize="10.5" TextWrapping="Wrap"
+                                       Margin="0,2,0,0" Foreground="{DynamicResource MutedTextBrush}"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- Status line -->
+                <StackPanel x:Name="StatusLine" Orientation="Vertical">
+                    <Border Background="{Binding BadgeBackground}" CornerRadius="4" Padding="5,1"
+                            HorizontalAlignment="Left" Margin="0,0,0,3">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasBadge}" Value="False">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="{Binding Badge}" FontSize="9" FontWeight="SemiBold"
+                                   Foreground="{Binding BadgeForeground}"/>
+                    </Border>
+                    <TextBlock Text="{Binding Body}" FontSize="10.5" TextWrapping="Wrap" LineHeight="15"
+                               Foreground="{DynamicResource MutedTextBrush}"/>
+                </StackPanel>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Kind}" Value="User">
+                    <Setter TargetName="UserBubble" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="StatusLine" Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="Thought">
+                    <Setter TargetName="ThoughtText" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="StatusLine" Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="Action">
+                    <Setter TargetName="ActionRow" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="StatusLine" Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HasBody}" Value="False">
+                    <Setter TargetName="ActionDetail" Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
+
+        <Storyboard x:Key="LivePulse" RepeatBehavior="Forever" AutoReverse="True">
+            <DoubleAnimation Storyboard.TargetName="LiveDot" Storyboard.TargetProperty="Opacity"
+                             From="1" To="0.35" Duration="0:0:0.9"/>
+        </Storyboard>
     </Window.Resources>
 
-    <Border Background="{StaticResource HudShell}"
-            BorderBrush="{StaticResource HudBorder}"
+    <Border Background="{DynamicResource NotebookBackgroundBrush}"
+            BorderBrush="{DynamicResource BorderStrongBrush}"
             BorderThickness="1"
-            CornerRadius="12"
-            Padding="11">
+            CornerRadius="14">
         <Border.Effect>
-            <DropShadowEffect Color="#000000" BlurRadius="20" ShadowDepth="5" Opacity="0.42"/>
+            <DropShadowEffect Color="#000000" BlurRadius="24" ShadowDepth="6" Opacity="0.45"/>
         </Border.Effect>
         <DockPanel>
-            <DockPanel DockPanel.Dock="Top" Margin="1,0,1,8" MouseLeftButtonDown="Header_MouseLeftButtonDown">
-                <Button x:Name="StopButton"
-                        DockPanel.Dock="Right"
-                        Content="Stop"
-                        Width="58"
-                        Height="24"
-                        Click="StopButton_Click"
-                        Background="{StaticResource HudStop}"
-                        Foreground="#FFFFFF"
-                        BorderBrush="{StaticResource HudStopBorder}"/>
-                <StackPanel>
-                    <StackPanel Orientation="Horizontal">
-                        <Ellipse Width="6" Height="6" Fill="{StaticResource HudAccent}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                        <TextBlock Text="Computer Use"
-                                   FontSize="13"
-                                   FontWeight="SemiBold"
-                                   Foreground="{StaticResource HudText}"/>
+            <!-- Header: drag handle, live status, Stop -->
+            <Border DockPanel.Dock="Top" Padding="14,11,12,10" Background="Transparent"
+                    MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <DockPanel>
+                    <Button x:Name="StopButton" DockPanel.Dock="Right" Style="{StaticResource HudButton}"
+                            Height="28" Padding="12,0" Click="StopButton_Click"
+                            AutomationProperties.AutomationId="ComputerUseStopButton"
+                            Background="{DynamicResource DangerBrush}" BorderBrush="{DynamicResource DangerBrush}"
+                            Foreground="#FFFFFF" ToolTip="Stop Computer Use">
+                        <StackPanel Orientation="Horizontal">
+                            <Rectangle Width="8" Height="8" RadiusX="1.5" RadiusY="1.5" Fill="#FFFFFF" Margin="0,0,6,0"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Text="Stop" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <StackPanel VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse x:Name="LiveDot" Width="7" Height="7" Fill="{DynamicResource PrimaryAccentBrush}"
+                                     VerticalAlignment="Center" Margin="0,0,7,0"/>
+                            <TextBlock Text="Computer Use" FontSize="13" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource NotebookTextBrush}"/>
+                        </StackPanel>
+                        <TextBlock x:Name="StatusText" Text="Starting…" FontSize="10.5" Margin="14,2,0,0"
+                                   Foreground="{DynamicResource MutedTextBrush}" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
-                    <TextBlock x:Name="StatusText"
-                               Text="Idle"
-                               FontSize="10"
-                               Foreground="{StaticResource HudFaint}"
-                               TextTrimming="CharacterEllipsis"
-                               Margin="0,1,0,0"/>
+                </DockPanel>
+            </Border>
+
+            <!-- Mode switch -->
+            <Border DockPanel.Dock="Top" Margin="14,0,14,8" Padding="3" CornerRadius="12" HorizontalAlignment="Left"
+                    Background="{DynamicResource SurfaceSunkenBrush}">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="AskModeRadio" Content="Ask first" GroupName="ComputerUseMode"
+                                 IsChecked="True" Checked="ModeRadio_Checked"
+                                 ToolTip="Ask before risky actions"/>
+                    <RadioButton x:Name="AutopilotModeRadio" Content="Autopilot" GroupName="ComputerUseMode"
+                                 Checked="ModeRadio_Checked" ToolTip="Act without asking"/>
                 </StackPanel>
-            </DockPanel>
+            </Border>
 
-            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="1,0,1,8">
-                <TextBlock Text="MODE"
-                           FontSize="9"
-                           FontWeight="SemiBold"
-                           Foreground="{StaticResource HudFaint}"
-                           VerticalAlignment="Center"
-                           Margin="0,0,8,0"/>
-                <RadioButton x:Name="AskModeRadio"
-                             Content="Ask"
-                             GroupName="ComputerUseMode"
-                             IsChecked="True"
-                             Checked="ModeRadio_Checked"
-                             Margin="0,0,10,0"/>
-                <RadioButton x:Name="AutopilotModeRadio"
-                             Content="Autopilot"
-                             GroupName="ComputerUseMode"
-                             Checked="ModeRadio_Checked"/>
-            </StackPanel>
+            <!-- Composer: send more instructions while it works -->
+            <Border DockPanel.Dock="Bottom" Margin="10,0,10,10" Padding="10,6,6,6" CornerRadius="12"
+                    Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}"
+                    BorderThickness="1">
+                <DockPanel>
+                    <Button x:Name="SendMessageButton" DockPanel.Dock="Right" Style="{StaticResource HudButton}"
+                            Width="30" Height="30" Padding="0" Click="SendMessageButton_Click"
+                            Background="{DynamicResource PrimaryAccentBrush}" BorderBrush="{DynamicResource PrimaryAccentBrush}"
+                            AutomationProperties.AutomationId="ComputerUseSendButton" ToolTip="Send to the model">
+                        <Path Width="12" Height="12" Stretch="Uniform" Fill="{DynamicResource OnAccentBrush}"
+                              Data="M12,4 L19,11 L17.6,12.4 L13,7.8 L13,20 L11,20 L11,7.8 L6.4,12.4 L5,11 Z"/>
+                    </Button>
+                    <Grid>
+                        <TextBox x:Name="MessageInput" Background="Transparent" BorderThickness="0"
+                                 Foreground="{DynamicResource NotebookTextBrush}" CaretBrush="{DynamicResource NotebookTextBrush}"
+                                 FontSize="12" TextWrapping="Wrap" AcceptsReturn="False" MaxHeight="72"
+                                 VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Center"
+                                 KeyDown="MessageInput_KeyDown" TextChanged="MessageInput_TextChanged"
+                                 AutomationProperties.AutomationId="ComputerUseMessageInput"
+                                 AutomationProperties.Name="Message to Computer Use"/>
+                        <TextBlock x:Name="MessagePlaceholder" Text="Add an instruction…" IsHitTestVisible="False"
+                                   FontSize="12" Margin="2,0,0,0" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource MutedTextBrush}"/>
+                    </Grid>
+                </DockPanel>
+            </Border>
 
-            <Border DockPanel.Dock="Bottom"
-                    x:Name="PermissionPanel"
-                    Background="{StaticResource HudSurface}"
-                    BorderBrush="{StaticResource HudAccent}"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Padding="9"
-                    Margin="0,8,0,0"
-                    Visibility="Collapsed">
+            <!-- Permission / recovery prompt -->
+            <Border DockPanel.Dock="Bottom" x:Name="PermissionPanel" Margin="10,0,10,8" Padding="11,9"
+                    CornerRadius="10" Background="{DynamicResource AccentSoftBrush}"
+                    BorderBrush="{DynamicResource PrimaryAccentBrush}" BorderThickness="1" Visibility="Collapsed">
                 <StackPanel>
-                    <TextBlock x:Name="PermissionHeading" Text="Permission needed"
-                               FontSize="10"
-                               FontWeight="SemiBold"
-                               Foreground="{StaticResource HudAccent}"/>
-                    <TextBlock x:Name="PendingActionText"
-                               Text=""
-                               FontSize="11"
-                               Foreground="{StaticResource HudText}"
-                               TextWrapping="Wrap"
-                               Margin="0,5,0,7"/>
+                    <TextBlock x:Name="PermissionHeading" Text="Permission needed" FontSize="10.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource AccentBrightBrush}"/>
+                    <TextBlock x:Name="PendingActionText" FontSize="11.5" TextWrapping="Wrap" Margin="0,5,0,8"
+                               Foreground="{DynamicResource NotebookTextBrush}"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button x:Name="DenyActionButton" Content="Deny"
-                                Width="62"
-                                Height="24"
-                                Margin="0,0,6,0"
-                                Click="DenyButton_Click"
-                                Background="#211F1D"
-                                Foreground="{StaticResource HudText}"
-                                BorderBrush="{StaticResource HudBorder}"/>
-                        <Button x:Name="AllowActionButton" Content="Allow"
-                                Width="68"
-                                Height="24"
-                                Click="AllowButton_Click"
-                                Background="{StaticResource HudAccent}"
-                                Foreground="#1A1917"
-                                BorderBrush="#D2A85C"/>
+                        <Button x:Name="DenyActionButton" Content="Deny" Style="{StaticResource HudButton}"
+                                Height="26" Padding="14,0" Margin="0,0,6,0" Click="DenyButton_Click"/>
+                        <Button x:Name="AllowActionButton" Content="Allow" Style="{StaticResource HudButton}"
+                                Height="26" Padding="16,0" Click="AllowButton_Click"
+                                Background="{DynamicResource PrimaryAccentBrush}" BorderBrush="{DynamicResource PrimaryAccentBrush}"
+                                Foreground="{DynamicResource OnAccentBrush}"/>
                     </StackPanel>
                 </StackPanel>
             </Border>
 
-            <Border Background="{StaticResource HudSurface}"
-                    BorderBrush="{StaticResource HudBorder}"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Padding="9">
-                <ScrollViewer x:Name="LogScroll"
-                              VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled">
-                    <Grid>
-                        <TextBlock x:Name="EmptyLogHint"
-                                   Text="Waiting for the first screenshot…"
-                                   FontSize="11"
-                                   Foreground="{StaticResource HudFaint}"
-                                   TextWrapping="Wrap"/>
-                        <ItemsControl x:Name="LogEntries"
-                                      ItemTemplate="{StaticResource LogEntryTemplate}"/>
+            <!-- Live transcript -->
+            <Border Margin="10,0,10,8" Padding="10,10,6,4" CornerRadius="10"
+                    Background="{DynamicResource NotebookSurfaceBrush}">
+                <ScrollViewer x:Name="LogScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Grid Margin="0,0,4,0">
+                        <TextBlock x:Name="EmptyLogHint" Text="Taking the first screenshot…" FontSize="11.5"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}"/>
+                        <ItemsControl x:Name="LogEntries" ItemTemplate="{StaticResource TranscriptTemplate}"
+                                      AutomationProperties.AutomationId="ComputerUseTranscript"/>
                     </Grid>
                 </ScrollViewer>
             </Border>

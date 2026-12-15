@@ -48,7 +48,10 @@ namespace Malx_AI.Agent
         {
             _service = service ?? throw new ArgumentNullException(nameof(service));
             _modelId = modelId;
-            _systemPrompt = systemPrompt;
+            // Reminders about tools this model has often called wrongly. Fixed for the whole run,
+            // so the system prompt stays one cacheable prefix.
+            string toolHabits = CloudToolReliability.BuildHints(modelId, AgentToolNames.All);
+            _systemPrompt = toolHabits.Length == 0 ? systemPrompt : systemPrompt + "\n\n" + toolHabits;
             _imageDataUrls = imageDataUrls;
             _thinkingEnabled = thinkingEnabled;
 
@@ -87,8 +90,63 @@ namespace Malx_AI.Agent
         public async Task<AgentModelReply> NextAsync(string goal, IReadOnlyList<AgentExchange> history, CancellationToken token)
         {
             _composingToolCall = false;
+            if (_rebuildPending)
+                _batchedCalls.Clear();
             SyncMessages(goal, history);
+
+            // The rest of a batch of reads from the last reply runs without another request,
+            // unless something interrupted it: the user wrote, or a read was refused or failed.
+            if (_batchedCalls.Count > 0)
+            {
+                AgentExchange? last = history.Count > 0 ? history[^1] : null;
+                bool interrupted = last == null
+                    || last.Call.Tool.StartsWith('(')
+                    || last.Observation.StartsWith("Blocked", StringComparison.OrdinalIgnoreCase)
+                    || last.Observation.StartsWith("Refused", StringComparison.OrdinalIgnoreCase);
+                if (interrupted)
+                {
+                    _batchedCalls.Clear();
+                }
+                else
+                {
+                    (OpenRouterToolCall nativeCall, AgentToolCall parsed) = _batchedCalls.Dequeue();
+                    _pendingToolCall = nativeCall;
+                    _pendingReasoning = null;
+                    return AgentModelReply.Tool(parsed);
+                }
+            }
+
             return await NextAfterSyncAsync(token).ConfigureAwait(false);
+        }
+
+        private readonly Queue<(OpenRouterToolCall Call, AgentToolCall Parsed)> _batchedCalls = new();
+
+        /// <summary>
+        /// Keeps the other calls of a reply that asked for several reads at once. Until now
+        /// every call after the first was dropped and the model had to ask for it again, one
+        /// request each. Only a reply made entirely of reads is batched.
+        /// </summary>
+        private void QueueBatchedReads(IReadOnlyList<OpenRouterToolCall>? toolCalls)
+        {
+            _batchedCalls.Clear();
+            foreach (var entry in SelectBatchedReads(toolCalls))
+                _batchedCalls.Enqueue(entry);
+        }
+
+        /// <summary>The calls after the first that may run without another request, in order.</summary>
+        internal static List<(OpenRouterToolCall Call, AgentToolCall Parsed)> SelectBatchedReads(IReadOnlyList<OpenRouterToolCall>? toolCalls)
+        {
+            var batch = new List<(OpenRouterToolCall, AgentToolCall)>();
+            if (toolCalls == null || toolCalls.Count < 2 || !toolCalls.All(c => AgentToolNames.IsBatchable(c?.Name)))
+                return batch;
+
+            foreach (OpenRouterToolCall extra in toolCalls.Skip(1).Take(AgentToolNames.MaxBatchedCalls))
+            {
+                if (!TryReadArguments(extra.ArgumentsJson, out Dictionary<string, string> extraArguments, out _))
+                    break;
+                batch.Add((extra, new AgentToolCall(extra.Name.ToLowerInvariant(), extraArguments)));
+            }
+            return batch;
         }
 
         /// <summary>Brings the conversation sent to the provider up to date with the session's history.</summary>
@@ -296,12 +354,14 @@ namespace Malx_AI.Agent
 
             if (!AgentToolNames.IsKnown(toolCall.Name))
             {
+                CloudToolReliability.Record(_modelId, toolCall.Name, CloudToolOutcome.UnknownTool);
                 return AgentModelReply.Malformed(
                     $"'{toolCall.Name}' is not an available tool. Use one of: {string.Join(", ", AgentToolNames.All)}.");
             }
 
             if (!TryReadArguments(toolCall.ArgumentsJson, out Dictionary<string, string> arguments, out string? error))
             {
+                CloudToolReliability.Record(_modelId, toolCall.Name, CloudToolOutcome.InvalidArguments);
                 // Almost always a call cut off at the output limit mid-way through a file's
                 // content. Resending the same request reproduces it, so ask for smaller parts.
                 return AgentModelReply.Malformed(LooksTruncated(toolCall.ArgumentsJson)
@@ -309,8 +369,10 @@ namespace Malx_AI.Agent
                     : $"The arguments for {toolCall.Name} were not valid JSON: {error}");
             }
 
+            CloudToolReliability.Record(_modelId, toolCall.Name, CloudToolOutcome.Ok);
             _pendingToolCall = toolCall;
             _pendingReasoning = ShouldReturnReasoning(_modelId, _thinkingEnabled) ? ClipReasoning(response.Reasoning) : null;
+            QueueBatchedReads(response.ToolCalls);
             return AgentModelReply.Tool(new AgentToolCall(toolCall.Name.ToLowerInvariant(), arguments)) with
             {
                 Narration = AgentNarration.FromModelText(response.Text) ?? AgentNarration.FromReasoning(response.Reasoning),

@@ -27,7 +27,68 @@ namespace Malx_AI.ComputerUse
             Loaded += ComputerUseSessionWindow_Loaded;
             _waitTimer.Tick += WaitTimer_Tick;
             Closed += (_, _) => _waitTimer.Stop();
+            if (SystemParameters.ClientAreaAnimation
+                && TryFindResource("LivePulse") is System.Windows.Media.Animation.Storyboard pulse)
+                Loaded += (_, _) => pulse.Begin(this, true);
         }
+
+        /// <summary>Raised when the user sends an instruction from the panel while the session runs.</summary>
+        public event Action<string>? UserMessageSubmitted;
+
+        /// <summary>The user's own message, shown as a chat bubble.</summary>
+        public void AppendUserMessage(string text) => AddEntry(ComputerUseLogEntry.User(text));
+
+        /// <summary>The model's reasoning for this step, shown as plain chat text.</summary>
+        public void AppendThought(string text)
+        {
+            if (!string.IsNullOrWhiteSpace(text))
+                AddEntry(ComputerUseLogEntry.Thought(text));
+        }
+
+        /// <summary>A tool/action row, e.g. "Click 'Save'" with its risk note.</summary>
+        public void AppendAction(string label, string detail)
+        {
+            if (!string.IsNullOrWhiteSpace(label))
+                AddEntry(ComputerUseLogEntry.Action(label, detail ?? ""));
+        }
+
+        private void AddEntry(ComputerUseLogEntry entry)
+        {
+            _logEntries.Add(entry);
+            TrimAndScroll();
+        }
+
+        private void TrimAndScroll()
+        {
+            while (_logEntries.Count > MaxVisibleLogEntries)
+                _logEntries.RemoveAt(0);
+            EmptyLogHint.Visibility = _logEntries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            LogScroll.ScrollToEnd();
+        }
+
+        private void SubmitMessage()
+        {
+            string text = MessageInput.Text.Trim();
+            if (text.Length == 0)
+                return;
+            MessageInput.Clear();
+            AppendUserMessage(text);
+            UserMessageSubmitted?.Invoke(text);
+        }
+
+        private void SendMessageButton_Click(object sender, RoutedEventArgs e) => SubmitMessage();
+
+        private void MessageInput_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None)
+            {
+                e.Handled = true;
+                SubmitMessage();
+            }
+        }
+
+        private void MessageInput_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+            => MessagePlaceholder.Visibility = MessageInput.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
 
         /// <summary>Shows <paramref name="label"/> with a live elapsed time until <see cref="EndWait"/>.</summary>
         public void BeginWait(string label)
@@ -69,7 +130,7 @@ namespace Malx_AI.ComputerUse
 
         // Bounded so a long session cannot grow the panel without limit; the oldest entries fall
         // off the top exactly as the old character cap did.
-        private const int MaxVisibleLogEntries = 60;
+        private const int MaxVisibleLogEntries = 120;
 
         public void AppendLog(string line)
         {
@@ -85,11 +146,7 @@ namespace Malx_AI.ComputerUse
                     _logEntries.Add(ComputerUseLogEntry.Create(text));
             }
 
-            while (_logEntries.Count > MaxVisibleLogEntries)
-                _logEntries.RemoveAt(0);
-
-            EmptyLogHint.Visibility = _logEntries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            LogScroll.ScrollToEnd();
+            TrimAndScroll();
         }
 
         public void ClearPermission()

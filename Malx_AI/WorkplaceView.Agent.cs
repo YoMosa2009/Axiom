@@ -730,6 +730,12 @@ namespace Malx_AI
 
         // ───────────────────────────────── the run
 
+        private static async Task<string?> ReadAgentDocumentTextAsync(string path, CancellationToken token)
+        {
+            ChatAttachmentImportResult imported = await Task.Run(() => ChatAttachmentImportService.ImportAsync(path), token).ConfigureAwait(false);
+            return imported.Attachment.Content;
+        }
+
         private AgentScope BuildAgentScope() =>
             _agentScopeEntireComputer || string.IsNullOrWhiteSpace(_agentScopeFolder)
                 ? (_agentScopeEntireComputer ? AgentScope.WholeComputer() : AgentScope.Folder(Directory.GetCurrentDirectory()))
@@ -794,7 +800,13 @@ namespace Malx_AI
                 return;
             }
 
-            AgentScope scope = BuildAgentScope();
+            AgentScope scope = BuildAgentScope() with
+            {
+                ReadableAttachments = _documents
+                    .Where(d => !string.IsNullOrWhiteSpace(d.FilePath))
+                    .Select(d => d.FilePath)
+                    .ToList()
+            };
             LocalModelCapabilityProfile? capability = _isCloudModeEnabled
                 ? null
                 : LocalModelCapabilityProfile.FromModel(GetEffectiveRoleConfig(CouncilRole.Builder).ModelPath);
@@ -884,6 +896,7 @@ namespace Malx_AI
             {
                 var fileDetails = new StringBuilder();
                 fileDetails.AppendLine("[ATTACHED FILES ON DISK]");
+                fileDetails.AppendLine("Read these with read_file at the path shown; PDF, Word, PowerPoint and Excel files come back as text. Do not upload them to any website.");
                 foreach (DocumentInfo doc in _documents)
                 {
                     string kind = doc.IsImage ? "Image" : "File";
@@ -899,6 +912,12 @@ namespace Malx_AI
 
                 effectiveGoal = $"{effectiveGoal}\n\n{fileDetails.ToString().Trim()}";
             }
+
+            // Rules the user set in earlier turns ride with the goal, which compaction never
+            // drops; the model only sees the last few turns of the chat itself.
+            string standingRules = ConstraintLedger.BuildBlock(EarlierUserTurns(_chatHistory, userQuery));
+            if (standingRules.Length > 0)
+                effectiveGoal = $"{effectiveGoal}\n\n{standingRules}";
 
             const string runTitle = "Agent Access";
             AgentRunCard runCard = StartAgentRunCard(userQuery, runTitle);
@@ -984,7 +1003,10 @@ namespace Malx_AI
                     windowCaptureAsync: ComputerUseScreenCapture.CaptureForAgentAsync,
                     readBudgetChars: observationChars - 256,
                     screenshotDirectory: Path.Combine(AppDataPaths.Root, "WorkplaceCaptures"),
-                    workplaceToolAsync: (call, ct) => OnAgentUiThreadAsync(() => ExecuteAgentWorkplaceToolAsync(call, ct))));
+                    workplaceToolAsync: (call, ct) => OnAgentUiThreadAsync(() => ExecuteAgentWorkplaceToolAsync(call, ct)))
+                {
+                    DocumentTextReader = ReadAgentDocumentTextAsync
+                });
             session.ModelFailed = reason => _ = BackendLogService.LogEventAsync("ComputerAgent.ModelError", reason);
             // A follow-up continues the plan the last run left; a new task starts without one.
             session.Plan = isContinuation ? _activeAgentTaskState!.Plan : AgentPlan.Empty;
@@ -1146,6 +1168,15 @@ namespace Malx_AI
         /// path rewrites the system prompt with council role identity and advertises web_search /
         /// run_python instead, so the model concluded it had no machine access and refused.
         /// </remarks>
+        /// <summary>The user's turns before the current one, oldest first.</summary>
+        internal static IEnumerable<string> EarlierUserTurns(IReadOnlyList<(string Role, string Content)> history, string currentMessage)
+        {
+            var turns = history.Where(turn => turn.Role == "user").Select(turn => turn.Content).ToList();
+            if (turns.Count > 0 && string.Equals(turns[^1], currentMessage, StringComparison.Ordinal))
+                turns.RemoveAt(turns.Count - 1);
+            return turns;
+        }
+
         private IAgentModel BuildAgentModel(AgentTier tier, string systemPrompt, IReadOnlyList<(string Role, string Content)>? chatHistory, int observationChars)
         {
             if (_isCloudModeEnabled)

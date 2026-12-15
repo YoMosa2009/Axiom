@@ -290,7 +290,9 @@ namespace Malx_AI
             {
                 raw = await InferComputerUseResponseAsync(systemPrompt, userPayload, capture, token,
                     value => ComputerUseTaskContract.TryParse(value, request, out _, out _, out _, strictCitations: false),
-                    retryInvalidResponse: true, includeScreenshot: false).ConfigureAwait(true);
+                    // A request that points at the screen ("finish the assignment on my screen")
+                    // cannot be planned blind; owner logs show the planner refusing exactly that.
+                    retryInvalidResponse: true, includeScreenshot: ComputerUsePlanning.RefersToScreen(request)).ConfigureAwait(true);
             }
             catch (OperationCanceledException)
             {

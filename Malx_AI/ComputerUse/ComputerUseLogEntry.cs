@@ -9,11 +9,21 @@ namespace Malx_AI.ComputerUse
     /// Presentation only. <see cref="ComputerUseLogFormatting"/> decides what a line means; this
     /// only decides what that looks like, so the meaning stays testable without a display.
     /// </remarks>
+    public enum ComputerUseTranscriptKind
+    {
+        Status,
+        User,
+        Thought,
+        Action
+    }
+
     public sealed class ComputerUseLogEntry
     {
+        public ComputerUseTranscriptKind Kind { get; init; } = ComputerUseTranscriptKind.Status;
         public string Badge { get; init; } = "";
         public string Body { get; init; } = "";
         public bool HasBadge => Badge.Length > 0;
+        public bool HasBody => Body.Length > 0;
         public Brush BadgeForeground { get; init; } = QuietText;
         public Brush BadgeBackground { get; init; } = QuietFill;
 
@@ -49,6 +59,16 @@ namespace Malx_AI.ComputerUse
                 BadgeBackground = background
             };
         }
+
+        public static ComputerUseLogEntry User(string text)
+            => new() { Kind = ComputerUseTranscriptKind.User, Body = text.Trim() };
+
+        public static ComputerUseLogEntry Thought(string text)
+            => new() { Kind = ComputerUseTranscriptKind.Thought, Body = text.Trim() };
+
+        /// <summary>An action row: <paramref name="label"/> is the action ("Click 'Save'"), detail the reason or risk.</summary>
+        public static ComputerUseLogEntry Action(string label, string detail)
+            => new() { Kind = ComputerUseTranscriptKind.Action, Badge = label.Trim(), Body = detail.Trim() };
 
         private static (Brush Foreground, Brush Background) Palette(ComputerUseLogSeverity severity)
             => severity switch

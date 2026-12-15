@@ -180,6 +180,47 @@ namespace Malx_AI
             if (string.IsNullOrWhiteSpace(normalizedPrompt))
                 return string.Empty;
 
+            return KeepQuotedPhrases(normalizedPrompt, BuildFocusedNormalChatQueryCore(normalizedPrompt));
+        }
+
+        // A phrase the user put in quotes is usually an exact name (a person, product or title).
+        // The keyword ranking below splits it into loose words or drops it, so searches came back
+        // about something else. Put each quoted phrase back, quoted, at the front.
+        internal static string KeepQuotedPhrases(string prompt, string query)
+        {
+            if (string.IsNullOrWhiteSpace(prompt))
+                return query ?? string.Empty;
+
+            List<string> phrases = Regex.Matches(prompt, "[\"\u201C]([^\"\u201C\u201D]{2,80})[\"\u201D]")
+                .Select(m => m.Groups[1].Value.Trim())
+                .Where(p => p.Length >= 2)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(3)
+                .ToList();
+            if (phrases.Count == 0)
+                return query ?? string.Empty;
+
+            string rest = query ?? string.Empty;
+            var prefix = new List<string>();
+            foreach (string phrase in phrases)
+            {
+                prefix.Add("\"" + phrase + "\"");
+                rest = Regex.Replace(rest, "\"?" + Regex.Escape(phrase) + "\"?", " ", RegexOptions.IgnoreCase);
+            }
+
+            HashSet<string> phraseWords = phrases
+                .SelectMany(p => p.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            string remaining = string.Join(' ', rest
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Where(w => !phraseWords.Contains(w.Trim('"'))));
+
+            return (string.Join(' ', prefix) + " " + remaining).Trim();
+        }
+
+        private string BuildFocusedNormalChatQueryCore(string normalizedPrompt)
+        {
+
             if (TryBuildQuestionFocusedQuery(normalizedPrompt, out string focusedQuery, out _))
                 return focusedQuery;
 
@@ -260,6 +301,8 @@ namespace Malx_AI
                 ? CurrentSearchDeadline
                 : SearchDeadline);
             CancellationToken searchToken = searchTimeout.Token;
+            List<SearchResult>? partialResults = null;
+            SearchIntent? partialIntent = null;
 
             try
             {
@@ -280,6 +323,8 @@ namespace Malx_AI
 
                 List<SearchResult> relevanceFiltered = FilterResultsByRelevance(fetchedResults, intent, originalMessage);
                 relevanceFiltered = PrioritizeFreshResults(relevanceFiltered, intent);
+                partialResults = relevanceFiltered.Count > 0 ? relevanceFiltered : fetchedResults;
+                partialIntent = intent;
                 List<SearchResult> extractedResults = await FetchExtractedPageResultsAsync(relevanceFiltered, intent, searchToken).ConfigureAwait(false);
                 if (extractedResults.Count == 0)
                     return "No web results were found.";
@@ -294,12 +339,30 @@ namespace Malx_AI
             }
             catch (OperationCanceledException)
             {
-                return "Web search timed out.";
+                return FormatPartialResultsOrTimeout(partialResults, partialIntent);
             }
             catch (Exception ex)
             {
                 return "Web search unavailable: " + ex.Message;
             }
+        }
+
+        // When reading the pages runs out of time, the search engines' own snippets are still
+        // useful evidence. Returning them beats telling the model the search failed outright.
+        private static string FormatPartialResultsOrTimeout(List<SearchResult>? results, SearchIntent? intent)
+        {
+            if (results == null || results.Count == 0 || intent == null)
+                return "Web search timed out.";
+
+            List<SearchResult> snippetsOnly = results
+                .Where(r => !string.IsNullOrWhiteSpace(r.Snippet) || !string.IsNullOrWhiteSpace(r.Title))
+                .Take(MaxResultCount)
+                .ToList();
+            if (snippetsOnly.Count == 0)
+                return "Web search timed out.";
+
+            return "(Search engine snippets only: reading the pages timed out.)\n"
+                + FormatSourcesBlock(snippetsOnly, intent, includeFreshnessLabel: true);
         }
 
         public async Task<string> SearchTopSnippetsAsync(string query, CancellationToken token)
@@ -312,6 +375,8 @@ namespace Malx_AI
                 ? CurrentSearchDeadline
                 : SearchDeadline);
             CancellationToken searchToken = searchTimeout.Token;
+            List<SearchResult>? partialResults = null;
+            SearchIntent? partialIntent = null;
 
             try
             {
@@ -329,6 +394,8 @@ namespace Malx_AI
                     return "No web results were found.";
 
                 selected = PrioritizeFreshResults(selected, intent);
+                partialResults = selected;
+                partialIntent = intent;
                 List<SearchResult> extractedResults = await FetchExtractedPageResultsAsync(selected, intent, searchToken).ConfigureAwait(false);
                 if (extractedResults.Count == 0)
                     return "No web results were found.";
@@ -343,7 +410,7 @@ namespace Malx_AI
             }
             catch (OperationCanceledException)
             {
-                return "Web search timed out.";
+                return FormatPartialResultsOrTimeout(partialResults, partialIntent);
             }
             catch (Exception ex)
             {
@@ -467,7 +534,8 @@ namespace Malx_AI
             string host = GetHostName(result.Url);
             bool structuredFeedSnippet = LooksLikeStructuredFeedSnippet(snippet);
 
-            if (index < MaxEvidenceFetchCount && !ShouldSkipPageEvidenceFetch(host, structuredFeedSnippet))
+            if (index < MaxEvidenceFetchCount && !ShouldSkipPageEvidenceFetch(host, structuredFeedSnippet)
+                && IsPublicWebAddress(result.Url))
             {
                 PageEvidence pageEvidence = await TryFetchPageEvidenceAsync(result.Url, result.Title, intent, token).ConfigureAwait(false);
                 if (ShouldReplaceSnippetWithFetchedEvidence(snippet, pageEvidence.Text, intent, result.Title, host))
@@ -692,6 +760,7 @@ namespace Malx_AI
             string query = BuildQueryText(queryTerms, selectedSentence, currentInfo, docs, release, news);
             if (string.IsNullOrWhiteSpace(query))
                 query = normalizedPrompt;
+            query = KeepQuotedPhrases(normalizedPrompt, query);
 
             return new SearchIntent(query, normalizedPrompt, currentInfo, docs, release, news, queryTerms);
         }
@@ -1330,7 +1399,7 @@ namespace Malx_AI
                     .Select((item, index) => new SearchResult(
                         CleanText(item.Element("title")?.Value),
                         TruncateSnippet(CleanText(item.Element("description")?.Value)),
-                        CleanText(item.Element("link")?.Value),
+                        UnwrapBingRedirect(CleanText(item.Element("link")?.Value)),
                         index,
                         TryParseDate(item.Element("pubDate")?.Value)))
                     .Where(result => !string.IsNullOrWhiteSpace(result.Title)
@@ -2192,13 +2261,57 @@ namespace Malx_AI
             if (string.IsNullOrWhiteSpace(href))
                 return string.Empty;
 
+            if (href.StartsWith("/ck/a", StringComparison.OrdinalIgnoreCase))
+                href = "https://www.bing.com" + href;
+
             if (Uri.TryCreate(href, UriKind.Absolute, out Uri? absoluteUri))
-                return absoluteUri.ToString();
+                return UnwrapBingRedirect(absoluteUri.ToString());
 
             if (href.StartsWith("//", StringComparison.Ordinal))
-                return "https:" + href;
+                return UnwrapBingRedirect("https:" + href);
 
             return string.Empty;
+        }
+
+        // Bing wraps result links as https://www.bing.com/ck/a?...&u=a1<base64url>&ntb=1.
+        // Opening that wrapper fetches a Bing script page, not the article, so page evidence
+        // was always empty for Bing results. Decode it back to the real address.
+        internal static string UnwrapBingRedirect(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url)
+                || !Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
+                || !uri.Host.EndsWith("bing.com", StringComparison.OrdinalIgnoreCase)
+                || !uri.AbsolutePath.StartsWith("/ck/a", StringComparison.OrdinalIgnoreCase))
+            {
+                return url ?? string.Empty;
+            }
+
+            foreach (string part in uri.Query.TrimStart('?').Split('&'))
+            {
+                if (!part.StartsWith("u=", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                string value = Uri.UnescapeDataString(part[2..]);
+                if (value.Length > 2 && value.StartsWith("a1", StringComparison.Ordinal))
+                    value = value[2..];
+
+                string base64 = value.Replace('-', '+').Replace('_', '/');
+                base64 = base64.PadRight(base64.Length + ((4 - base64.Length % 4) % 4), '=');
+                try
+                {
+                    string decoded = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(base64));
+                    if (Uri.TryCreate(decoded, UriKind.Absolute, out Uri? target)
+                        && (target.Scheme == Uri.UriSchemeHttps || target.Scheme == Uri.UriSchemeHttp))
+                    {
+                        return target.ToString();
+                    }
+                }
+                catch (FormatException)
+                {
+                }
+            }
+
+            return url;
         }
 
         private static string TruncateSnippet(string text)
@@ -2633,6 +2746,45 @@ namespace Malx_AI
                 .Replace("the ", string.Empty, StringComparison.Ordinal);
 
             return Regex.Replace(normalized, @"[^a-z0-9]", string.Empty);
+        }
+
+        /// <summary>
+        /// A search result is someone else's link. Never fetch one that points at this machine
+        /// or the local network (a router page, a dev server, a cloud metadata address).
+        /// </summary>
+        internal static bool IsPublicWebAddress(string? url)
+        {
+            if (string.IsNullOrWhiteSpace(url)
+                || !Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
+                || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+                return false;
+
+            string host = uri.IdnHost.TrimEnd('.');
+            if (uri.IsLoopback
+                || host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
+                || host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
+                || host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase)
+                || !host.Contains('.'))
+                return false;
+
+            if (System.Net.IPAddress.TryParse(uri.Host.Trim('[', ']'), out System.Net.IPAddress? ip))
+            {
+                if (ip.IsIPv4MappedToIPv6)
+                    ip = ip.MapToIPv4();
+                if (System.Net.IPAddress.IsLoopback(ip) || ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6UniqueLocal)
+                    return false;
+                byte[] b = ip.GetAddressBytes();
+                if (b.Length == 4
+                    && (b[0] == 10 || b[0] == 127 || b[0] == 0
+                        || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
+                        || (b[0] == 192 && b[1] == 168)
+                        || (b[0] == 169 && b[1] == 254)
+                        || (b[0] == 100 && b[1] >= 64 && b[1] <= 127)))
+                    return false;
+            }
+
+            return true;
         }
 
         private static bool ShouldSkipPageEvidenceFetch(string host, bool structuredFeedSnippet)

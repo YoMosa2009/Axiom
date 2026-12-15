@@ -1096,6 +1096,7 @@ namespace Malx_AI
                 return false;
 
             if (IsLikelyConversationFollowUp(currentUserMessage)
+                || IsCanvasFollowUpTurn(currentUserMessage)
                 || ShouldInjectPersistentDocumentContext(currentUserMessage)
                 || ContainsExplicitWebSearchRequest(currentUserMessage))
             {
@@ -1987,6 +1988,7 @@ namespace Malx_AI
             if (allMessages.Count >= 4 && !string.IsNullOrWhiteSpace(currentUserMessage))
             {
                 if (!IsLikelyConversationFollowUp(currentUserMessage)
+                    && !IsCanvasFollowUpTurn(currentUserMessage)
                     && !ShouldInjectPersistentDocumentContext(currentUserMessage, chatDocuments, sourceMessages)
                     && !ContainsExplicitWebSearchRequest(currentUserMessage))
                 {
@@ -3237,7 +3239,7 @@ namespace Malx_AI
                     userMsg,
                     earlierUserMessages,
                     ResolveNormalChatCanvasDirective,
-                    IsProjectCanvasRequested(userMsg),
+                    IsGenericCanvasTurn(userMsg),
                     canvasTier);
                 if (smallCanvasPlan != null)
                 {
@@ -3331,6 +3333,19 @@ namespace Malx_AI
                     _ = BackendLogService.LogEventAsync(
                         "CompactLocalMode",
                         $"Surface:NormalChat\nModel:{uiSnapshot.ModelName}\nEvidence:{localCapability.Evidence}\nParams:{localCapability.ParameterCount}");
+                }
+
+                // Standing rules from earlier turns (most of which a local model's short history
+                // drops). Not for sub-1B or a small canvas plan, which run on a fixed scaffold.
+                if (!useSubOneBMode && smallCanvasPlan == null)
+                {
+                    string standingRules = ConstraintLedger.BuildBlock(uiSnapshot.ChatMessages
+                        .Where(m => string.Equals(m.Role, "user", StringComparison.OrdinalIgnoreCase)
+                            && !string.Equals(m.Content, userMsg, StringComparison.Ordinal))
+                        .Select(m => m.Content),
+                        localCapability.IsCompactClass ? 600 : ConstraintLedger.DefaultMaxChars);
+                    if (standingRules.Length > 0)
+                        effectiveSystemPrompt += "\n\n" + standingRules;
                 }
 
                 List<PromptInjectionBlockInfo> historyInjectionInfos = CollectPromptInjectionInfos(selectedHistoryMessages);
@@ -4563,7 +4578,7 @@ namespace Malx_AI
                             modelUserMsg += "\n\n" + preInferencePython;
                     }
 
-                    if (IsProjectCanvasRequested(userMsg)
+                    if (IsGenericCanvasTurn(userMsg)
                         && JavaExecutionService.TryExtractExplicitCode(userMsg, out string explicitJavaCode))
                     {
                         StartToolActivityIndicator("Running Java");
@@ -4649,6 +4664,8 @@ namespace Malx_AI
                                 : EmptyStrippedResponseNotice
                             : finalizedResponse.Answer);
                         _currentStreamingMessage.ThinkingContent = finalizedResponse.Parsed.HasThinking ? finalizedResponse.Parsed.ThinkingContent : string.Empty;
+                        // A reasoning-only reply never showed answer text, so thinking ends here (the trace settles on its time).
+                        _currentStreamingMessage.IsThinkingInProgress = false;
                         _currentStreamingMessage.IsStreaming = false;
                         _currentStreamingMessage.ModelLabel = string.IsNullOrWhiteSpace(_nextMessageModelOverride) || _nextMessageModelOverride == "Default"
                             ? _modelName

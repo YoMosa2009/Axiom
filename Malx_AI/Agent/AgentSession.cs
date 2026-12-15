@@ -234,6 +234,7 @@ namespace Malx_AI.Agent
             int consecutiveProtocolErrors = 0;
             AgentToolCall? lastToolCall = null;
             int consecutiveIdenticalCalls = 0;
+            var timedOutCommandFamilies = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             int verificationPasses = 0;
             int screenshotsSinceLastMutation = 0;
             int totalScreenshots = 0;
@@ -778,6 +779,19 @@ namespace Malx_AI.Agent
                         continue;
                     }
 
+                    // A logged run sent 13 near-identical "msedge --headless --screenshot" commands,
+                    // each with a slightly different path or flag, and every one timed out. The
+                    // identical-call check never fired because no two were exactly alike.
+                    if (string.Equals(call.Tool, AgentToolNames.RunCommand, StringComparison.OrdinalIgnoreCase)
+                        && timedOutCommandFamilies.TryGetValue(CommandFamily(call.Arg("command")), out int familyTimeouts)
+                        && familyTimeouts >= MaxTimeoutsPerCommandFamily)
+                    {
+                        NoteBlocked(call, decision.Permission,
+                            RepeatedTimeoutMessage(CommandFamily(call.Arg("command")), familyTimeouts),
+                            "repeated timeouts blocked");
+                        continue;
+                    }
+
                     if (consecutiveIdenticalCalls == 2)
                     {
                         NoteBlocked(call, decision.Permission,
@@ -935,6 +949,12 @@ namespace Malx_AI.Agent
                     }
 
                     AddStep(new AgentStep(call, decision.Permission, result, decision.Reason, toolTimer.ElapsedMilliseconds));
+                    if (IsCommandTimeout(call, result))
+                    {
+                        string family = CommandFamily(call.Arg("command"));
+                        if (family.Length > 0)
+                            timedOutCommandFamilies[family] = timedOutCommandFamilies.GetValueOrDefault(family) + 1;
+                    }
                     if (!AgentToolNames.IsReadOnly(call.Tool) && !IsStateObservation(call))
                         worldChanges++;
                     if (result.Succeeded && call.Tool.Equals(AgentToolNames.ReadFile, StringComparison.OrdinalIgnoreCase))
@@ -1175,6 +1195,59 @@ namespace Malx_AI.Agent
         /// <summary>A command that does nothing but wait. All of them count as one repeated call.</summary>
         internal static bool IsSleepOnlyCommand(string? command) =>
             !string.IsNullOrWhiteSpace(command) && SleepOnlyCommandRegex.IsMatch(command);
+
+        internal const int MaxTimeoutsPerCommandFamily = 2;
+
+        internal static bool IsCommandTimeout(AgentToolCall call, AgentToolResult result) =>
+            !result.Succeeded
+            && string.Equals(call.Tool, AgentToolNames.RunCommand, StringComparison.OrdinalIgnoreCase)
+            && (result.Error ?? string.Empty).StartsWith("The command timed out", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// The program a command runs, plus its subcommand when it has one ("npm|run",
+        /// "dotnet|build", "msedge"). Paths, quotes, flags and arguments are left out, so
+        /// variations of the same stuck command count together.
+        /// </summary>
+        internal static string CommandFamily(string? command)
+        {
+            if (string.IsNullOrWhiteSpace(command))
+                return string.Empty;
+
+            var tokens = System.Text.RegularExpressions.Regex.Matches(command.Trim(), "\"[^\"]*\"|'[^']*'|\\S+")
+                .Select(m => m.Value.Trim('"', '\''))
+                .Where(t => t.Length > 0 && t != "&" && t != ".")
+                .ToList();
+            if (tokens.Count == 0)
+                return string.Empty;
+
+            string program = tokens[0].Replace('/', '\\');
+            int slash = program.LastIndexOf('\\');
+            if (slash >= 0)
+                program = program[(slash + 1)..];
+            program = System.Text.RegularExpressions.Regex.Replace(program, "\\.(exe|cmd|bat|ps1)$", string.Empty,
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase).ToLowerInvariant();
+            if (program.Length == 0)
+                return string.Empty;
+
+            if (tokens.Count > 1)
+            {
+                string next = tokens[1];
+                if (System.Text.RegularExpressions.Regex.IsMatch(next, "^[A-Za-z][A-Za-z0-9_-]{1,24}$"))
+                    return program + "|" + next.ToLowerInvariant();
+            }
+
+            return program;
+        }
+
+        internal static string RepeatedTimeoutMessage(string family, int timeouts)
+        {
+            string program = family.Split('|')[0];
+            bool browser = program is "msedge" or "chrome" or "chromium" or "firefox" or "brave";
+            return $"Blocked: '{family.Replace('|', ' ')}' has timed out {timeouts} times in this run, with small changes each time. "
+                + (browser
+                    ? "Do not launch a browser from run_command again. To see a page, use take_screenshot with url set to its file:/// or http address; it renders in a background browser."
+                    : "Do not run it again with small tweaks. If it is a server or watcher, use start_background_task; otherwise find out why it hangs (read its config or logs) or take a different approach.");
+        }
 
         /// <summary>The pseudo-tool name a user's mid-run message is recorded under in the history.</summary>
         internal const string UserMessageTool = "(user)";

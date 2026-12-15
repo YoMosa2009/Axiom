@@ -213,7 +213,7 @@ namespace Malx_AI.Agent
             builder.AppendLine("- update_plan keeps a short checklist the user sees live. Use it for work of 3 or more steps: send the whole list, one step in_progress at a time, and mark steps completed as soon as they are done.");
             builder.AppendLine();
             builder.AppendLine("Before each tool call, write one short sentence for the user (under 25 words) saying what you are doing now and why, for example \"Reading the Wikipedia article to confirm the best known bound.\" The user sees it live. Then call the tool.");
-            builder.AppendLine("Call one tool at a time and wait for its result before the next. When the task is done, reply with a complete, well-structured Markdown summary covering everything you did, changed files, verification results, and next steps.");
+            builder.AppendLine("Call one tool at a time and wait for its result before the next. The exception is looking things up: when you need several independent reads (read_file, list_directory, find_files, search_text, check_background_task), request them together in one reply. They run in order and you get every result at once. When a later read needs an earlier result (find a file, then read it), use run_tool_steps with {{step1.line1}} in the later step. Never batch a call that changes anything. When the task is done, reply with a complete, well-structured Markdown summary covering everything you did, changed files, verification results, and next steps.");
         }
 
         private static void AppendFullProtocol(StringBuilder builder)

@@ -130,6 +130,38 @@ internal sealed class AllowanceLedger
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
+        bool applied = TryGrantPeriod(connection, transaction, invoiceId, starts, ends, allowanceMicros);
+        transaction.Commit();
+        return applied;
+    }
+
+    internal const string TrialPeriodPrefix = "trial-";
+
+    internal static bool IsTrialPeriodId(string? periodId)
+        => periodId?.StartsWith(TrialPeriodPrefix, StringComparison.Ordinal) == true;
+
+    // Grants inside a caller's transaction, so a trial claim and its period commit together.
+    // A paid period ends any free trial it would overlap: paying replaces the trial.
+    internal bool TryGrantPeriod(SqliteConnection connection, SqliteTransaction transaction,
+        string invoiceId, long starts, long ends, long allowanceMicros)
+    {
+        if (!IsTrialPeriodId(invoiceId))
+        {
+            using var endTrial = connection.CreateCommand();
+            endTrial.Transaction = transaction;
+            endTrial.CommandText = """
+                UPDATE allowance_period
+                SET ends = $starts, starts = MIN(starts, $starts - 1)
+                WHERE account = $account AND id LIKE 'trial-%' AND starts < $ends AND ends > $starts
+                    AND NOT EXISTS (SELECT 1 FROM allowance_period WHERE id = $id);
+                """;
+            endTrial.Parameters.AddWithValue("$account", _account);
+            endTrial.Parameters.AddWithValue("$starts", starts);
+            endTrial.Parameters.AddWithValue("$ends", ends);
+            endTrial.Parameters.AddWithValue("$id", invoiceId);
+            endTrial.ExecuteNonQuery();
+        }
+
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
@@ -145,9 +177,26 @@ internal sealed class AllowanceLedger
         command.Parameters.AddWithValue("$starts", starts);
         command.Parameters.AddWithValue("$ends", ends);
         command.Parameters.AddWithValue("$allowance", allowanceMicros);
-        bool applied = command.ExecuteNonQuery() == 1;
-        transaction.Commit();
-        return applied;
+        return command.ExecuteNonQuery() == 1;
+    }
+
+    /// <summary>The id of the period active now, or null. Trial periods start with <see cref="TrialPeriodPrefix"/>.</summary>
+    public string? GetActivePeriodId()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id FROM allowance_period WHERE account = $account AND starts <= $now AND ends > $now;";
+        BindActivePeriod(command);
+        return command.ExecuteScalar() as string;
+    }
+
+    public bool HasPaidPeriod()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM allowance_period WHERE account = $account AND id NOT LIKE 'trial-%';";
+        command.Parameters.AddWithValue("$account", _account);
+        return Convert.ToInt64(command.ExecuteScalar() ?? 0L) > 0;
     }
 
     public AllowanceBalance GetBalance() => GetPeriod().Balance;
@@ -504,6 +553,7 @@ internal sealed class AllowanceLedger
             FROM allowance_period p
             LEFT JOIN account_billing_state s ON s.account = p.account
             WHERE p.starts <= $now AND p.ends > $now AND p.allowance > 0
+              AND p.id NOT LIKE 'trial-%'
               AND COALESCE(s.status, 'active') <> 'revoked';
             """;
         command.Parameters.AddWithValue("$now", now);

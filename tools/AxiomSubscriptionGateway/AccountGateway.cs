@@ -8,7 +8,8 @@ namespace AxiomSubscriptionGateway;
 
 internal sealed record AccountGatewayOptions(
     string DatabasePath, string StripePriceId, string? WebhookSecret, string? PortalConfigurationId,
-    Uri? PublicOrigin = null, long MonthlyAllowanceMicros = 5_250_000, int MaxActiveSubscribers = 0);
+    Uri? PublicOrigin = null, long MonthlyAllowanceMicros = 5_250_000, int MaxActiveSubscribers = 0,
+    FreeTrialOptions? FreeTrial = null);
 
 internal static class AccountGateway
 {
@@ -33,6 +34,7 @@ internal static class AccountGateway
         var ledgerSchema = new AllowanceLedger(options.DatabasePath, monthlyAllowance, "account-gateway", clock,
             SessionAllowanceMicros, WeeklyAllowanceMicros);
         AllowanceLedger Ledger(string accountId) => ledgerSchema.ForAccount(accountId);
+        var trials = new FreeTrialStore(options.DatabasePath, options.FreeTrial ?? FreeTrialOptions.Disabled, clock);
         StripeTestWebhook Billing(string customer) => new(customer, options.StripePriceId, options.WebhookSecret, options.PortalConfigurationId, stripe.IsLiveMode);
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.ConfigureKestrel(config =>
@@ -172,8 +174,11 @@ internal static class AccountGateway
             var (balance, renewsAt) = ledger.GetPeriod();
             var usage = ledger.GetUsage();
             var billingState = ledger.GetBillingStatus();
-            string billingStatus = billingState?.Status
-                ?? (balance.AllowanceMicros > 0 ? "active" : "none");
+            var trial = trials.GetState(account, ledger);
+            bool onTrial = AllowanceLedger.IsTrialPeriodId(ledger.GetActivePeriodId());
+            string billingStatus = onTrial
+                ? "trial"
+                : billingState?.Status ?? (balance.AllowanceMicros > 0 ? "active" : "none");
             return Results.Ok(new
             {
                 service = "axiom-managed-inference",
@@ -184,9 +189,60 @@ internal static class AccountGateway
                 billingStatus,
                 balance,
                 renewsAt,
-                usage
+                usage,
+                trial = new
+                {
+                    offered = trial.Offered,
+                    eligible = trial.Eligible,
+                    claimed = trial.Claimed,
+                    active = onTrial,
+                    allowanceMicros = trial.AllowanceMicros,
+                    endsAt = trial.EndsAt
+                }
             });
         });
+
+        secure.MapPost("/subscription/trial", async (HttpContext context) =>
+        {
+            var account = Identity(context).Account;
+            string? deviceKey = null;
+            try
+            {
+                if (context.Request.ContentLength is > 0 and <= 1024)
+                {
+                    using var body = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted);
+                    if (body.RootElement.ValueKind == JsonValueKind.Object
+                        && body.RootElement.TryGetProperty("deviceKey", out var value) && value.ValueKind == JsonValueKind.String)
+                        deviceKey = value.GetString();
+                }
+            }
+            catch (JsonException)
+            {
+            }
+
+            var ledger = Ledger(account.Id);
+            var result = trials.Claim(account, deviceKey, ledger);
+            if (result.Status == TrialClaimStatus.Granted)
+                app.Logger.LogInformation("Free trial granted ({Micros} micros).", result.AllowanceMicros);
+            return result.Status switch
+            {
+                TrialClaimStatus.Granted => Results.Ok(new
+                {
+                    granted = true,
+                    allowanceMicros = result.AllowanceMicros,
+                    endsAt = result.EndsAt,
+                    balance = ledger.GetBalance()
+                }),
+                TrialClaimStatus.Disabled => LocalGateway.Error("Free trials are not available right now.", "trial_unavailable", 404),
+                TrialClaimStatus.InvalidDevice => LocalGateway.Error("Update Axiom to start a free trial.", "trial_invalid_request", 400),
+                TrialClaimStatus.AlreadyClaimed => LocalGateway.Error("This account already used its free trial.", "trial_already_used", 409),
+                TrialClaimStatus.EmailAlreadyClaimed => LocalGateway.Error("A free trial was already used with this email address.", "trial_email_used", 409),
+                TrialClaimStatus.DeviceAlreadyClaimed => LocalGateway.Error("A free trial was already used on this computer.", "trial_device_used", 409),
+                TrialClaimStatus.NotNeeded => LocalGateway.Error("This account already has a plan.", "trial_not_needed", 409),
+                TrialClaimStatus.DailyLimitReached => LocalGateway.Error("Today's free trials are all taken. Try again tomorrow.", "trial_daily_limit", 503),
+                _ => LocalGateway.Error("Free trials are paused while new capacity opens.", "trial_budget_exhausted", 503)
+            };
+        }).RequireRateLimiting(RatePolicy);
 
         secure.MapPost("/subscription/checkout", async (HttpContext context, CancellationToken cancellationToken) =>
         {
@@ -194,7 +250,7 @@ internal static class AccountGateway
             try
             {
                 var ledger = Ledger(account.Id);
-                if (ledger.GetBalance().AllowanceMicros > 0)
+                if (ledger.GetBalance().AllowanceMicros > 0 && !AllowanceLedger.IsTrialPeriodId(ledger.GetActivePeriodId()))
                     return Results.Conflict(new { error = "This account already has an active paid period." });
 
                 if (store.TryGetActiveCheckoutUrl(account.Id) is { } existingUrl)

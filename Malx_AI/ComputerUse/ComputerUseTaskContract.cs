@@ -286,7 +286,7 @@ internal sealed class ComputerUseTaskContract
             using var doc = JsonDocument.Parse(raw[first..(last + 1)], new JsonDocumentOptions { AllowTrailingCommas = true });
             var root = doc.RootElement;
             if (root.TryGetProperty("error", out var reported) && !string.IsNullOrWhiteSpace(reported.GetString()))
-                return Invalid("Planner could not resolve the request: " + reported.GetString(), out error);
+                return Invalid(ComputerUsePlanning.PlannerRefusalPrefix + " " + reported.GetString(), out error);
             if (!root.TryGetProperty("outcomes", out var items) || items.ValueKind != JsonValueKind.Array)
                 return Invalid("The outcomes field must be an array.", out error);
             var outcomes = new List<Outcome>();

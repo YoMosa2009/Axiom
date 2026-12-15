@@ -101,7 +101,7 @@ namespace Malx_AI
             builder.AppendLine("Environment (non-negotiable):");
             builder.AppendLine("- Fully offline. No external URLs, CDNs, webfonts, stylesheets, scripts, images, or libraries; each one fails silently and leaves a broken artifact.");
             builder.AppendLine("- Build visuals from CSS, inline SVG, or the canvas API. Never leave a placeholder box, an image reference, or text such as \"[chart goes here]\".");
-            builder.AppendLine("- The pane is a narrow, user-resizable column (roughly 300-750px). Use relative units and let the layout reflow; never assume a desktop viewport width. Page or slide containers use width:100% with a max-width, never a fixed width such as 8.5in, 210mm, or 1000px.");
+            builder.AppendLine("- The pane is a user-resizable column whose current size is given in [PROJECT CANVAS SIZE] when known (it can also be expanded much wider). Use relative units and let the layout fill and reflow to the pane; never assume a desktop viewport width. Page or slide containers use width:100% (a max-width only for long-form reading text), never a fixed width such as 8.5in, 210mm, or 1000px.");
             builder.AppendLine("- Do not claim a file was written, exported, downloaded, or saved. Producing the artifact is the whole deliverable.");
             builder.AppendLine("- Skip hidden deliberation: do not draft or rewrite the artifact in a reasoning pass first. Write the finished artifact directly as your visible answer.");
 

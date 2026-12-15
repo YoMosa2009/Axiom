@@ -80,7 +80,12 @@ namespace Malx_AI.ComputerUse
             // work window behind it; only executing an action activates the target application.
             ComputerUseSessionWindow? hud = null;
             ComputerUsePointerWindow? pointer = null;
+            ComputerUseScreenGlowWindow? glow = null;
             ComputerUseMode mode = request.InitialMode;
+            // Instructions the user types into the panel while the session runs. They reach the
+            // model on its next turn and stay in every later payload (see GoalWithUserNotes).
+            var pendingUserMessages = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            var userNotes = new List<string>();
             var transcript = new StringBuilder();
             int steps = 0;
             string summary = "Computer Use stopped.";
@@ -93,19 +98,25 @@ namespace Malx_AI.ComputerUse
                 else
                     hud.AskModeRadio.IsChecked = true;
                 hud.ModeChanged += next => mode = next;
+                hud.UserMessageSubmitted += text =>
+                {
+                    pendingUserMessages.Enqueue(text);
+                    _ = BackendLogService.LogEventAsync("ComputerUse.UserMessage", Clip(text, 400));
+                };
                 hud.StopRequested += () =>
                 {
                     try { request.OnStop?.Invoke(); } catch { }
                     try { request.OnChat?.Invoke("Computer Use stop requested."); } catch { }
                 };
                 hud.Show();
+                glow = ComputerUseScreenGlowWindow.TryShow();
                 pointer = new ComputerUsePointerWindow();
                 pointer.Show();
                 var cursor = ComputerUseNativeInput.GetCursor();
                 pointer.PlaceAtScreen(cursor.X, cursor.Y);
 
                 hud.SetStatus($"{request.ExecutionSurface} · {request.ActingModelLabel}");
-                hud.AppendLog($"Goal: {request.Goal}");
+                hud.AppendUserMessage(request.Goal);
                 request.OnChat?.Invoke($"Computer Use started ({request.ExecutionSurface} / {request.ActingModelLabel}). Mode: {mode}.");
 
                 string? lastObservation = null;
@@ -140,6 +151,11 @@ namespace Malx_AI.ComputerUse
                 // pointer that had missed, and three of those ended the session.
                 bool screenChangedAfterLastAction = true;
                 int repeatCount = 0;
+                // Same target again with no outcome advancing, even though pixels changed. An
+                // animated page defeats the screen-change test: owner logs show six clicks on the
+                // same "Next" button, each "screen changed", none of them working.
+                int sameTargetNoProgress = 0;
+                int completedAtLastAction = 0;
                 int turnsWithoutInput = 0;
                 int inferenceFailures = 0;
                 int actionsWithoutEffect = 0;
@@ -192,7 +208,11 @@ namespace Malx_AI.ComputerUse
                         taskContract = plan.Contract;
                         if (taskContract == null)
                         {
-                            string failure = $"Computer Use could not start after {plan.Attempts} planning attempts: {plan.Error} No desktop input was sent.";
+                            string failure = ComputerUsePlanning.IsPlannerRefusal(plan.Error)
+                                ? "Computer Use needs a clearer request before it starts: "
+                                  + plan.Error[ComputerUsePlanning.PlannerRefusalPrefix.Length..].Trim()
+                                  + " Say exactly what to open or do, then try again. No desktop input was sent."
+                                : $"Computer Use could not start after {plan.Attempts} planning attempts: {plan.Error} No desktop input was sent.";
                             hud.AppendLog(failure);
                             return new ComputerUseSessionResult { Completed = false, Steps = steps,
                                 Summary = failure };
@@ -233,7 +253,7 @@ namespace Malx_AI.ComputerUse
                         tabCountBeforeAction = null;
                     }
                     pointer.PlaceAtScreen(ComputerUseNativeInput.GetCursor().X, ComputerUseNativeInput.GetCursor().Y);
-                    hud.AppendLog($"Monitor {capture.ScreenWidth}x{capture.ScreenHeight} @ ({capture.ScreenX},{capture.ScreenY}) · image {capture.ImageWidth}x{capture.ImageHeight}");
+                    glow?.CoverScreen(capture.ScreenX, capture.ScreenY, capture.ScreenWidth, capture.ScreenHeight);
 
                     string applicationVerification = ReconcileApplicationLaunch(
                         capture,
@@ -444,7 +464,22 @@ namespace Malx_AI.ComputerUse
                             && string.IsNullOrWhiteSpace(taskProgress.Next) && taskProgress.Remaining.Count == 0;
                     }
 
-                    string userPayload = BuildUserPayload(request.Goal, request.NavigationContext, capture,
+                    bool newUserMessage = false;
+                    while (pendingUserMessages.TryDequeue(out string? userMessage))
+                    {
+                        userNotes.Add(userMessage);
+                        newUserMessage = true;
+                    }
+                    if (userNotes.Count > 6)
+                        userNotes.RemoveRange(0, userNotes.Count - 6);
+                    if (newUserMessage)
+                    {
+                        lastObservation = (lastObservation ?? "") + "\n[USER MESSAGE] The user just sent a new instruction: \""
+                            + userNotes[^1] + "\". Read it and follow it on this turn. It overrides the original goal where they conflict.";
+                        turnsWithoutInput = 0;
+                    }
+
+                    string userPayload = BuildUserPayload(GoalWithUserNotes(request.Goal, userNotes), request.NavigationContext, capture,
                         taskContract.Describe() + "\n" + lastObservation,
                         recentActions.Select(action => action.Render()).ToList(), taskProgress, executionLedger, steps, mode);
                     hud.BeginWait($"Step {steps}/{MaxSteps} · thinking");
@@ -474,7 +509,7 @@ namespace Malx_AI.ComputerUse
                     }
                     ComputerUseTurn turn = ComputerUseActionParser.Parse(raw);
                     if (!string.IsNullOrWhiteSpace(turn.Thinking))
-                        hud.AppendLog(turn.Thinking);
+                        hud.AppendThought(turn.Thinking);
 
                     // The session log recorded outcome checks but never the actions themselves, so a
                     // run that "did nothing" left no way to tell whether the model chose nothing,
@@ -509,7 +544,7 @@ namespace Malx_AI.ComputerUse
                     }
 
                     ComputerUseSafetyVerdict safety = ComputerUseSafety.Evaluate(turn.Action, turn.Safety);
-                    hud.AppendLog($"{turn.Action.ShortLabel}\nRisk {safety.Risk}. {safety.Reason}".Trim());
+                    hud.AppendAction(turn.Action.ShortLabel, $"Risk {safety.Risk}. {safety.Reason}".Trim());
 
                     if (turn.Action.Type == ComputerUseActionType.Done)
                     {
@@ -648,6 +683,33 @@ namespace Malx_AI.ComputerUse
                         continue;
                     }
 
+                    if (lastExecuted != null && screenChangedAfterLastAction && IsRepeatSensitiveAction(turn.Action)
+                        && ComputerUseCoordinateMapper.IsSameTarget(lastExecuted, turn.Action)
+                        && taskProgress.Completed.Count == completedAtLastAction)
+                    {
+                        // Loose on purpose: a wizard's "Next" or a "+" button is legitimately pressed
+                        // at the same spot several times before any checklist item completes.
+                        if (++sameTargetNoProgress >= 4)
+                        {
+                            if (sameTargetNoProgress >= 6)
+                            {
+                                summary = "Computer Use stopped: it kept choosing the same spot and nothing it was asked to do moved forward.";
+                                hud.AppendLog(summary);
+                                return new ComputerUseSessionResult { Completed = false, Summary = summary, Steps = steps };
+                            }
+
+                            lastObservation =
+                                "[COMPUTER USE REPEAT BLOCK]\nYou already acted on this same spot and no requested outcome advanced, even though the screen changed (animations and hover effects do that). "
+                                + "Do not act on it again. Zoom in to find the real control, choose a different target, or use the keyboard (Tab, Enter, arrow keys, shortcuts).";
+                            hud.AppendLog("Blocked another action on the same spot: several tries there have not moved the task forward.");
+                            continue;
+                        }
+                    }
+                    else if (lastExecuted == null || !ComputerUseCoordinateMapper.IsSameTarget(lastExecuted, turn.Action))
+                    {
+                        sameTargetNoProgress = 0;
+                    }
+
                     if (lastExecuted != null && !screenChangedAfterLastAction && IsRepeatSensitiveAction(turn.Action)
                         && ComputerUseCoordinateMapper.IsSameTarget(lastExecuted, turn.Action))
                     {
@@ -752,6 +814,7 @@ namespace Malx_AI.ComputerUse
                         executionLedger.BeginAction(turn.Action, GetImmediateExpectedState(turn.Action));
                     lastExecuted = turn.Action;
                     repeatCount = 0;
+                    completedAtLastAction = taskProgress.Completed.Count;
                     transcript.AppendLine(turn.Action.ShortLabel);
                     recentActions.Add(new RecentAction(steps, turn.Action.ShortLabel, Clip(lastObservation, 220),
                         RequiresVisualEvidence(turn.Action) ? "pending" : "done"));
@@ -821,8 +884,24 @@ namespace Malx_AI.ComputerUse
             finally
             {
                 try { pointer?.Close(); } catch { }
+                try { glow?.Close(); } catch { }
                 try { hud?.ClearPermission(); hud?.Close(); } catch { }
             }
+        }
+
+        /// <summary>
+        /// The goal plus what the user added from the panel during the run, newest last.
+        /// </summary>
+        internal static string GoalWithUserNotes(string goal, IReadOnlyList<string> notes)
+        {
+            if (notes.Count == 0)
+                return goal;
+            var text = new StringBuilder(goal);
+            text.Append("\n\nLater instructions from the user during this session (newest last). ")
+                .Append("Follow them; where they conflict with the goal above, the newest instruction wins:");
+            foreach (string note in notes)
+                text.Append("\n- ").Append(note);
+            return text.ToString();
         }
 
         private static async Task<string> InferTurnWithTimeoutAsync(

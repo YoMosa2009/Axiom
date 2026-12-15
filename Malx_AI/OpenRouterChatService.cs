@@ -66,7 +66,14 @@ namespace Malx_AI
 
     public sealed record AxiomSubscriptionStatus(string Service, bool Sandbox, decimal MonthlyUsd,
         AxiomSubscriptionBalance Balance, DateTimeOffset? RenewsAt,
-        AxiomSubscriptionUsage? Usage = null, string? ModelLabel = null, string? BillingStatus = null);
+        AxiomSubscriptionUsage? Usage = null, string? ModelLabel = null, string? BillingStatus = null,
+        AxiomSubscriptionTrial? Trial = null);
+
+    /// <summary>The gateway's one-time free credit for a verified account (off unless the gateway offers it).</summary>
+    public sealed record AxiomSubscriptionTrial(bool Offered, bool Eligible, bool Claimed, bool Active,
+        long AllowanceMicros, DateTimeOffset? EndsAt);
+
+    public sealed record AxiomTrialStartResult(bool Granted, HttpStatusCode? StatusCode, string? ErrorCode, string? ErrorMessage);
 
     public sealed record AxiomSubscriptionReadResult(AxiomSubscriptionStatus? Status, bool Unauthorized);
 
@@ -771,13 +778,28 @@ namespace Malx_AI
             return new AxiomSubscriptionLinkResult(null, statusCode, null, null);
         }
 
+        /// <summary>
+        /// Claims the account's one-time free trial. The device key is a one-way hash (see
+        /// <see cref="AxiomTrialDevice"/>); the upstream inference key never leaves the gateway.
+        /// </summary>
+        public async Task<AxiomTrialStartResult> StartAxiomTrialAsync(string deviceKey)
+        {
+            var (statusCode, isSuccess, body) = await SendSubscriptionRequestAsync(
+                HttpMethod.Post, "/subscription/trial", JsonSerializer.Serialize(new { deviceKey }));
+            if (isSuccess)
+                return new AxiomTrialStartResult(true, statusCode, null, null);
+            var (errorCode, errorMessage) = TryParseGatewayError(body);
+            return new AxiomTrialStartResult(false, statusCode, errorCode, errorMessage);
+        }
+
         private async Task<string?> RequestSubscriptionAsync(HttpMethod method, string operation)
         {
             var (_, isSuccess, body) = await SendSubscriptionRequestAsync(method, operation);
             return isSuccess ? body : null;
         }
 
-        private async Task<(HttpStatusCode? StatusCode, bool IsSuccess, string? Body)> SendSubscriptionRequestAsync(HttpMethod method, string operation)
+        private async Task<(HttpStatusCode? StatusCode, bool IsSuccess, string? Body)> SendSubscriptionRequestAsync(
+            HttpMethod method, string operation, string? jsonBody = null)
         {
             string baseUrl;
             string bearerToken;
@@ -799,6 +821,8 @@ namespace Malx_AI
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
             using var request = new HttpRequestMessage(method, baseUrl.TrimEnd('/') + operation);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken);
+            if (jsonBody is not null)
+                request.Content = new StringContent(jsonBody, System.Text.Encoding.UTF8, "application/json");
             try
             {
                 using var response = await CustomEndpointHttp.SendAsync(request, timeout.Token);
@@ -2123,7 +2147,9 @@ namespace Malx_AI
                     usage,
                     cutOffByLimit);
             }
-            catch (Exception ex)
+            // A Stop press is not a failure: 9 of 10 "OpenRouterStreamFailed" errors in the owner's
+            // log were the user cancelling, which buried the one real network fault.
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 await BackendLogService.LogErrorAsync("OpenRouterStreamFailed", ex);
                 throw;

@@ -1338,8 +1338,23 @@ namespace Malx_AI
                 if (_mcpConnectorService != null
                     && _mcpConnectorService.TryResolveTool(name, out _))
                 {
+                    // Connector writes need the user's OK, and gists stay private (see MainWindow.Cloud.cs).
+                    string connectorArguments = NormalChatToolHarness.EnforcePrivateByDefault(
+                        name, NormalChatToolHarness.NormalizeArgumentsJson(toolCall.ArgumentsJson), userMessage: null);
+                    if (NormalChatToolHarness.IsMutatingConnectorTool(name))
+                    {
+                        string summary = NormalChatToolHarness.DescribeToolCallForConfirmation(name, connectorArguments);
+                        bool allowed = await Dispatcher.InvokeAsync(() => MessageBox.Show(
+                            Window.GetWindow(this),
+                            $"The model wants to use a connector to make a change:\n\n{summary}\n\nAllow it?",
+                            "Allow this action?", MessageBoxButton.YesNo, MessageBoxImage.Question,
+                            MessageBoxResult.No) == MessageBoxResult.Yes);
+                        if (!allowed)
+                            return NormalChatToolHarness.DeclinedToolResult;
+                    }
+
                     McpToolExecutionResult mcpResult = await _mcpConnectorService
-                        .ExecuteToolAsync(name, toolCall.ArgumentsJson ?? "{}", token)
+                        .ExecuteToolAsync(name, connectorArguments, token)
                         .ConfigureAwait(false);
                     return mcpResult.Result;
                 }
@@ -3413,13 +3428,13 @@ namespace Malx_AI
                     AgenticPauseBudgetText.Text = $"{used} / {max}";
                     AgenticPauseBudgetText.Foreground = used >= max
                         ? AppBrushCache.Get(Color.FromRgb(255, 59, 59))
-                        : AppBrushCache.Get(Color.FromRgb(138, 130, 121));
+                        : AppTheme.Brush(p => p.TextMuted);
                 }
                 else if (string.IsNullOrWhiteSpace(message))
                 {
                     // Reset pill on hide
                     AgenticPauseBudgetText.Text = "0 / 3";
-                    AgenticPauseBudgetText.Foreground = AppBrushCache.Get(Color.FromRgb(138, 130, 121));
+                    AgenticPauseBudgetText.Foreground = AppTheme.Brush(p => p.TextMuted);
                 }
 
                 if (string.IsNullOrWhiteSpace(message))
@@ -3545,8 +3560,32 @@ namespace Malx_AI
                 return SessionContextPaneWidth;
 
             double viewportWidth = ActualWidth > 0 ? ActualWidth : 1600;
+            if (_projectCanvasWide)
+                return Math.Max(ProjectCanvasMinWidth, viewportWidth - 380);
             double candidate = viewportWidth * ProjectCanvasExpandedWidthRatio;
-            return Math.Clamp(candidate, ProjectCanvasMinWidth, ProjectCanvasPane.MaxWidth);
+            return Math.Clamp(candidate, ProjectCanvasMinWidth, ProjectCanvasNormalMaxWidth);
+        }
+
+        private const double ProjectCanvasNormalMaxWidth = 620;
+        // Expanded: the canvas takes most of the view and the chat keeps a narrow column.
+        private bool _projectCanvasWide;
+
+        private void ProjectCanvasExpandButton_Click(object sender, RoutedEventArgs e)
+        {
+            _projectCanvasWide = !_projectCanvasWide;
+            ProjectCanvasPane.MaxWidth = _projectCanvasWide ? double.PositiveInfinity : ProjectCanvasNormalMaxWidth;
+            ProjectCanvasExpandButton.ToolTip = _projectCanvasWide ? "Restore canvas size" : "Expand canvas";
+            if (ProjectCanvasExpandButton.Content is System.Windows.Shapes.Path icon)
+                icon.Data = Geometry.Parse(_projectCanvasWide
+                    ? "M4,9 L9,9 L9,4 M15,4 L15,9 L20,9 M20,15 L15,15 L15,20 M9,20 L9,15 L4,15"
+                    : "M4,9 L4,4 L9,4 M15,4 L20,4 L20,9 M20,15 L20,20 L15,20 M9,20 L4,20 L4,15");
+            if (!_isProjectCanvasShown)
+            {
+                SetProjectCanvasShown(true);
+                return;
+            }
+            ProjectCanvasPane.BeginAnimation(WidthProperty, null);
+            ProjectCanvasPane.Width = GetResponsiveProjectCanvasWidth();
         }
 
         private void RefreshRenderedWorkplaceCards()
@@ -4023,7 +4062,7 @@ namespace Malx_AI
             bar.Foreground = brush;
             label.Foreground = percent >= 75
                 ? brush
-                : AppBrushCache.Get(Color.FromRgb(138, 130, 121));
+                : AppTheme.Brush(p => p.TextMuted);
 
             string details = $"{role}: approximately {used:N0} of {capacity:N0} tokens ({percent:F0}%).";
             label.ToolTip = details;
@@ -4130,7 +4169,7 @@ namespace Malx_AI
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 e.Effects = DragDropEffects.Copy;
-                DropZone.Background = new SolidColorBrush(Color.FromRgb(42, 40, 38));
+                DropZone.Background = AppTheme.Brush(p => p.SurfaceHover);
             }
 
             e.Handled = true;
@@ -4138,7 +4177,7 @@ namespace Malx_AI
 
         private void DropZone_Drop(object sender, DragEventArgs e)
         {
-            DropZone.Background = new SolidColorBrush(Color.FromRgb(23, 22, 21));
+            DropZone.Background = AppTheme.Brush(p => p.Background);
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 var files = (string[])e.Data.GetData(DataFormats.FileDrop);
@@ -4994,7 +5033,7 @@ namespace Malx_AI
                 Height = 178,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 ResizeMode = ResizeMode.NoResize,
-                Background = new SolidColorBrush(Color.FromRgb(23, 22, 21)),
+                Background = AppTheme.Brush(p => p.Background),
                 Foreground = new SolidColorBrush(Color.FromRgb(237, 232, 227)),
                 ShowInTaskbar = false
             };
@@ -12238,7 +12277,8 @@ namespace Malx_AI
                     runContext,
                     decomposition,
                     _isWebSearchEnabled,
-                    _documents.Count);
+                    _documents.Count,
+                    ConstraintLedger.BuildBlock(EarlierUserTurns(_chatHistory, userQuery)));
                 contextState.TaskContract = BuildCouncilGoalContractBlock(runContext.GoalContract)
                     + BuildCouncilCapabilityCard(_isWebSearchEnabled, runContext.IsCloudExecution, _connectedWorkspace.CodebaseEditAccessEnabled);
                 runContext.Complexity = EstimateTaskComplexity(decomposition.Requirements.Count);

@@ -185,17 +185,32 @@ namespace Malx_AI
                         : AgentToolResult.Fail("The page did not accept the text in that field. Inspect the page again.");
                 }
 
+                HeadlessBrowserSession.PageSnapshot? before = _headlessSnapshot;
                 string outcome = await _headlessBrowser.ClickAsync(target.Id, token);
-                // The control ids stay on the page until it navigates, so the same button can be
-                // clicked again without another inspect (the live run had to inspect between clicks).
-                if (outcome != "ok")
-                    _headlessSnapshot = null;
-                return outcome switch
+                if (outcome == "missing")
                 {
-                    "missing" => AgentToolResult.Fail("That control is no longer on the page. Inspect the page again."),
-                    "navigated" => AgentToolResult.Ok($"Clicked “{target.Name}”. The page changed to {_headlessBrowser.CurrentUrl}. Inspect or read_page to see it."),
-                    _ => AgentToolResult.Ok($"Clicked “{target.Name}”. Inspect the page to see the result.")
-                };
+                    _headlessSnapshot = null;
+                    return AgentToolResult.Fail("That control is no longer on the page. Inspect the page again.");
+                }
+
+                // Say what the click changed, so the model does not need another request just to
+                // inspect. The fresh snapshot also renumbers the ids, which stay valid for the next click.
+                try
+                {
+                    _headlessSnapshot = await _headlessBrowser.SnapshotAsync(token);
+                    return AgentToolResult.Ok($"Clicked “{target.Name}”.\n" + HeadlessBrowserSession.DescribeChange(before, _headlessSnapshot));
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {
+                    _headlessSnapshot = null;
+                    return AgentToolResult.Ok(outcome == "navigated"
+                        ? $"Clicked “{target.Name}”. The page changed to {_headlessBrowser.CurrentUrl}. Inspect or read_page to see it."
+                        : $"Clicked “{target.Name}”. Inspect the page to see the result.");
+                }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {

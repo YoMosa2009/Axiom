@@ -392,7 +392,10 @@ window.__malxFinalizeRender = finalizeRender;
 </body>
 </html>";
 
-            return template
+            // Recolour the stylesheet before the message goes in, so a hex code the user or
+            // model wrote in the text is never changed. This call had gone missing, which left
+            // every reply bubble in the default palette under the other themes.
+            return ApplyThemePalette(template)
                 .Replace("__KATEX_BASE_URL__", KatexResourceBaseUrl)
                 .Replace("__KATEX_INLINE_CSS__", KatexInlineCss.Value)
                 .Replace("__APP_FONT_CSS__", AppFontCss.Value)

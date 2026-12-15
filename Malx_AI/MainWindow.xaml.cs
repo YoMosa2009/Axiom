@@ -3183,21 +3183,21 @@ namespace Malx_AI
 
             if (pct >= 90)
             {
-                TokenUsageProgressBar.Foreground = AppBrushCache.Get(Color.FromRgb(201, 106, 91));
+                TokenUsageProgressBar.Foreground = AppTheme.Brush(p => p.Danger);
                 TokenUsageProgressBar.ToolTip = "Warning: model may begin losing earlier context.";
-                TokenUsageLabel.Foreground = AppBrushCache.Get(Color.FromRgb(201, 106, 91));
+                TokenUsageLabel.Foreground = AppTheme.Brush(p => p.Danger);
             }
             else if (pct >= 75)
             {
-                TokenUsageProgressBar.Foreground = AppBrushCache.Get(Color.FromRgb(184, 146, 74));
+                TokenUsageProgressBar.Foreground = AppTheme.Brush(p => p.Accent);
                 TokenUsageProgressBar.ToolTip = "High context usage.";
-                TokenUsageLabel.Foreground = AppBrushCache.Get(Color.FromRgb(184, 146, 74));
+                TokenUsageLabel.Foreground = AppTheme.Brush(p => p.Accent);
             }
             else
             {
-                TokenUsageProgressBar.Foreground = AppBrushCache.Get(Color.FromRgb(95, 175, 125));
+                TokenUsageProgressBar.Foreground = AppTheme.Brush(p => p.Success);
                 TokenUsageProgressBar.ToolTip = null;
-                TokenUsageLabel.Foreground = AppBrushCache.Get(Color.FromRgb(138, 130, 121));
+                TokenUsageLabel.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush");
             }
 
             if (_cloudModeActive)
@@ -3216,29 +3216,33 @@ namespace Malx_AI
             // Update compaction health display
             if (_compactionEngine.IsEnabled)
             {
-                CompactionHealthGrid.Visibility = Visibility.Visible;
                 var (_, effectiveLimit, thresholdPoint, healthLabel) = _compactionEngine.ComputeContextHealth(used, context, _modelName);
                 double usagePctOfEffective = effectiveLimit <= 0 ? 0 : Math.Clamp(used * 100.0 / effectiveLimit, 0, 100);
+                // A second meter reading "Healthy - 1%" on every chat was noise. It appears once
+                // compaction is getting close, which is when it tells you something.
+                CompactionHealthGrid.Visibility = _compactionEngine.CompactionPending || usagePctOfEffective >= 50
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
                 double thresholdPct = effectiveLimit <= 0 ? 80 : Math.Clamp(thresholdPoint * 100.0 / effectiveLimit, 0, 100);
                 CompactionThresholdBar.Value = usagePctOfEffective;
 
                 if (_compactionEngine.CompactionPending)
                 {
-                    CompactionThresholdBar.Foreground = AppBrushCache.Get(Color.FromRgb(201, 106, 91));
+                    CompactionThresholdBar.Foreground = AppTheme.Brush(p => p.Danger);
                     CompactionHealthLabel.Text = $"Pending - {usagePctOfEffective:F0}%";
-                    CompactionHealthLabel.Foreground = AppBrushCache.Get(Color.FromRgb(201, 106, 91));
+                    CompactionHealthLabel.Foreground = AppTheme.Brush(p => p.Danger);
                 }
                 else if (usagePctOfEffective >= 60)
                 {
-                    CompactionThresholdBar.Foreground = AppBrushCache.Get(Color.FromRgb(184, 146, 74));
+                    CompactionThresholdBar.Foreground = AppTheme.Brush(p => p.Accent);
                     CompactionHealthLabel.Text = $"{healthLabel} - {usagePctOfEffective:F0}%";
-                    CompactionHealthLabel.Foreground = AppBrushCache.Get(Color.FromRgb(184, 146, 74));
+                    CompactionHealthLabel.Foreground = AppTheme.Brush(p => p.Accent);
                 }
                 else
                 {
-                    CompactionThresholdBar.Foreground = AppBrushCache.Get(Color.FromRgb(95, 175, 125));
+                    CompactionThresholdBar.Foreground = AppTheme.Brush(p => p.Success);
                     CompactionHealthLabel.Text = $"{healthLabel} - {usagePctOfEffective:F0}%";
-                    CompactionHealthLabel.Foreground = AppBrushCache.Get(Color.FromRgb(138, 130, 121));
+                    CompactionHealthLabel.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush");
                 }
 
                 CompactionHealthGrid.ToolTip = $"Using {used:N0} of {effectiveLimit:N0} effective tokens. Compaction triggers at {thresholdPct:F0}%.";

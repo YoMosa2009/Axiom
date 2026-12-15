@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json.Nodes;
 
 namespace Malx_AI.Agent
@@ -109,6 +110,10 @@ namespace Malx_AI.Agent
             UseSkillDefinition,
 
             UpdatePlanDefinition,
+            // Several reads in one request, a later one able to use an earlier result.
+            new OpenRouterToolDefinition(AgentToolNames.RunToolSteps,
+                ToolProgram.Description(AgentToolNames.Batchable.OrderBy(n => n, StringComparer.Ordinal)),
+                ToolProgram.Schema(AgentToolNames.Batchable.OrderBy(n => n, StringComparer.Ordinal))),
 
             Define(
                 AgentToolNames.TakeScreenshot,

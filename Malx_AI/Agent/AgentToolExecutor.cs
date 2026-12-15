@@ -46,6 +46,37 @@ namespace Malx_AI.Agent
             }
         }
 
+        /// <summary>
+        /// Files the user attached to this turn. They live in Axiom's own storage, outside the
+        /// project folder, so a folder scope refused them and the agent went looking for an
+        /// online PDF reader instead (owner logs). They may be read, never written.
+        /// </summary>
+        public IReadOnlyCollection<string> ReadableAttachments { get; init; } = Array.Empty<string>();
+
+        public bool AllowsRead(string absolutePath)
+        {
+            if (Allows(absolutePath))
+                return true;
+            if (ReadableAttachments.Count == 0 || string.IsNullOrWhiteSpace(absolutePath))
+                return false;
+
+            try
+            {
+                string target = Path.GetFullPath(absolutePath);
+                foreach (string attachment in ReadableAttachments)
+                {
+                    if (!string.IsNullOrWhiteSpace(attachment)
+                        && string.Equals(Path.GetFullPath(attachment), target, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+            catch
+            {
+            }
+
+            return false;
+        }
+
         public string Describe() => EntireComputer
             ? "the entire computer"
             : string.IsNullOrWhiteSpace(RootPath) ? "no folder yet" : RootPath;
@@ -181,7 +212,7 @@ namespace Malx_AI.Agent
                     AgentToolNames.RecallContext => AgentToolResult.Ok(ConversationEvidence.Current?.Read(call.Arg("query"),
                         int.TryParse(call.Arg("offset"), out int offset) ? offset : 0, _maxReadChars - 128) ?? "No active conversation evidence archive."),
                     AgentToolNames.RunCommand => await RunCommandAsync(call, token),
-                    AgentToolNames.ReadFile => ReadFile(call),
+                    AgentToolNames.ReadFile => await ReadFileAsync(call, token),
                     AgentToolNames.WriteFile => WriteFile(call),
                     AgentToolNames.AppendFile => AppendFile(call),
                     AgentToolNames.EditFile => EditFile(call),
@@ -195,6 +226,7 @@ namespace Malx_AI.Agent
                     AgentToolNames.UseSkill => AgentToolResult.Fail("No attached Skills are available in this session."),
                     AgentToolNames.TakeScreenshot => await TakeScreenshotAsync(call, token),
                     AgentToolNames.Finish => AgentToolResult.Ok("done"),
+                    AgentToolNames.RunToolSteps => await RunToolStepsAsync(call, token),
                     _ => AgentToolResult.Fail($"Unknown tool '{call.Tool}'.")
                 };
             }
@@ -206,6 +238,39 @@ namespace Malx_AI.Agent
             {
                 return AgentToolResult.Fail(ex.Message);
             }
+        }
+
+        /// <summary>
+        /// run_tool_steps: several read-only calls in one request (ToolProgram). Each step runs
+        /// through this executor's own checks, so scope rules apply exactly as for a single call.
+        /// </summary>
+        private async Task<AgentToolResult> RunToolStepsAsync(AgentToolCall call, CancellationToken token)
+        {
+            string stepsJson = call.Arguments.TryGetValue("steps", out string? raw) ? raw : string.Empty;
+            List<string> allowed = AgentToolNames.Batchable.OrderBy(n => n, StringComparer.Ordinal).ToList();
+            if (!ToolProgram.TryParse(stepsJson, allowed, out List<ToolProgram.Step> steps, out string error))
+                return AgentToolResult.Fail(error.StartsWith("ERROR: ", StringComparison.Ordinal) ? error[7..] : error);
+
+            var (text, _, _) = await ToolProgram.RunAsync(steps, async step =>
+            {
+                var arguments = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                using (var document = System.Text.Json.JsonDocument.Parse(step.ArgumentsJson))
+                {
+                    foreach (var property in document.RootElement.EnumerateObject())
+                    {
+                        arguments[property.Name] = property.Value.ValueKind == System.Text.Json.JsonValueKind.String
+                            ? property.Value.GetString() ?? string.Empty
+                            : property.Value.ToString();
+                    }
+                }
+
+                AgentToolResult result = await ExecuteAsync(new AgentToolCall(step.Tool, arguments), token);
+                return new ToolProgram.StepResult(result.Succeeded, result.Succeeded ? result.Output : "ERROR: " + result.Error);
+            }, maxCharsPerStep: _maxReadChars);
+
+            // A failed step is reported inside the text, with what ran before it, so the model keeps
+            // that progress (errors as values): a failed result would show only the error.
+            return AgentToolResult.Ok(text);
         }
 
         private async Task<AgentToolResult> RunCommandAsync(AgentToolCall call, CancellationToken token)
@@ -600,17 +665,56 @@ namespace Malx_AI.Agent
                 || normalized.Equals("yes", StringComparison.OrdinalIgnoreCase);
         }
 
-        private AgentToolResult ReadFile(AgentToolCall call)
+        /// <summary>
+        /// Turns a binary document (PDF, Word, PowerPoint, Excel...) into plain text so
+        /// read_file can show it. Without it those files read as unreadable bytes.
+        /// </summary>
+        public Func<string, CancellationToken, Task<string?>>? DocumentTextReader { get; set; }
+
+        internal static bool IsBinaryDocument(string path) =>
+            Path.GetExtension(path ?? string.Empty).ToLowerInvariant() is ".pdf" or ".docx" or ".pptx" or ".xlsx" or ".odt" or ".epub";
+
+        private async Task<AgentToolResult> ReadFileAsync(AgentToolCall call, CancellationToken token)
         {
             string requested = call.Arg("path");
             bool archivedImage = ConversationEvidence.Current?.OwnsImage(requested) == true;
             string path = archivedImage ? requested : "";
             string error = "";
-            if (!archivedImage && !TryResolve(requested, out path, out error))
+            if (!archivedImage && !TryResolve(requested, out path, out error, forRead: true))
                 return AgentToolResult.Fail(error);
             if (!File.Exists(path))
                 return AgentToolResult.Fail($"No such file: {path}");
 
+            if (IsBinaryDocument(path))
+            {
+                if (DocumentTextReader == null)
+                    return AgentToolResult.Fail($"'{Path.GetFileName(path)}' is a binary document and no text reader is available in this session.");
+
+                string? text;
+                try
+                {
+                    text = await DocumentTextReader(path, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    return AgentToolResult.Fail($"Could not read the text of '{Path.GetFileName(path)}': {ex.Message}");
+                }
+
+                if (string.IsNullOrWhiteSpace(text))
+                    return AgentToolResult.Fail($"'{Path.GetFileName(path)}' has no extractable text (it may be scanned images).");
+
+                return AgentToolResult.Ok(SliceLines(text.Replace("\r\n", "\n").Split('\n'), call, "(empty document)"));
+            }
+
+            return ReadTextOrImage(call, path);
+        }
+
+        private AgentToolResult ReadTextOrImage(AgentToolCall call, string path)
+        {
             string ext = Path.GetExtension(path).ToLowerInvariant();
             string? imageMime = ext switch
             {
@@ -632,7 +736,11 @@ namespace Malx_AI.Agent
                 return AgentToolResult.Ok($"Loaded image '{path}' ({bytes.Length:N0} bytes) for visual inspection.", dataUrl);
             }
 
-            string[] lines = File.ReadAllLines(path);
+            return AgentToolResult.Ok(SliceLines(File.ReadAllLines(path), call, "(empty file)"));
+        }
+
+        private string SliceLines(string[] lines, AgentToolCall call, string emptyText)
+        {
             int start = int.TryParse(call.Arg("start_line"), out int s) && s > 0 ? s : 1;
             int count = int.TryParse(call.Arg("line_count"), out int c) && c > 0 ? c : lines.Length;
 
@@ -655,7 +763,7 @@ namespace Malx_AI.Agent
                 }
             }
 
-            return AgentToolResult.Ok(builder.Length == 0 ? "(empty file)" : builder.ToString());
+            return builder.Length == 0 ? emptyText : builder.ToString();
         }
 
         private AgentToolResult WriteFile(AgentToolCall call)
@@ -819,7 +927,7 @@ namespace Malx_AI.Agent
             return _scope.WorkingDirectory;
         }
 
-        private bool TryResolve(string requested, out string absolute, out string error)
+        private bool TryResolve(string requested, out string absolute, out string error, bool forRead = false)
         {
             absolute = string.Empty;
             error = string.Empty;
@@ -842,7 +950,7 @@ namespace Malx_AI.Agent
                 return false;
             }
 
-            if (!_scope.Allows(absolute))
+            if (forRead ? !_scope.AllowsRead(absolute) : !_scope.Allows(absolute))
             {
                 error = $"'{absolute}' is outside the folder this agent is scoped to ({_scope.Describe()}).";
                 return false;

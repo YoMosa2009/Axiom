@@ -69,9 +69,18 @@
     <Compile Include="..\Malx_AI\UpdateProcessGuard.cs" Link="Production\UpdateProcessGuard.cs" />
     <Compile Include="..\Malx_AI\UpdateApplyService.cs" Link="Production\UpdateApplyService.cs" />
     <Compile Include="..\Malx_AI\AxiomCapabilityRegistry.cs" Link="Production\AxiomCapabilityRegistry.cs" />
+    <Compile Include="..\Malx_AI\NormalChatToolHarness.cs" Link="Production\NormalChatToolHarness.cs" />
+    <Compile Include="..\Malx_AI\AppThemeRecolorMap.cs" Link="Production\AppThemeRecolorMap.cs" />
+    <Compile Include="..\Malx_AI\CloudToolReliability.cs" Link="Production\CloudToolReliability.cs" />
+    <Compile Include="..\Malx_AI\ConstraintLedger.cs" Link="Production\ConstraintLedger.cs" />
+    <Compile Include="..\Malx_AI\ToolProgram.cs" Link="Production\ToolProgram.cs" />
+    <Compile Include="..\Malx_AI\CouncilHandoff.cs" Link="Production\CouncilHandoff.cs" />
+    <Compile Include="..\Malx_AI\ArtifactPreflight.cs" Link="Production\ArtifactPreflight.cs" />
+    <Compile Include="..\Malx_AI\ConnectorToolCatalog.cs" Link="Production\ConnectorToolCatalog.cs" />
     <Compile Include="..\Malx_AI\OpenRouterContentParts.cs" Link="Production\OpenRouterContentParts.cs" />
     <Compile Include="..\Malx_AI\StreamReasoningAccumulator.cs" Link="Production\StreamReasoningAccumulator.cs" />
     <Compile Include="..\Malx_AI\AxiomAccountClient.cs" Link="Production\AxiomAccountClient.cs" />
+    <Compile Include="..\Malx_AI\AxiomTrialDevice.cs" Link="Production\AxiomTrialDevice.cs" />
     <Compile Include="..\Malx_AI\AxiomAccountBuiltIns.cs" Link="Production\AxiomAccountBuiltIns.cs" />
     <Compile Include="..\Malx_AI\CustomEndpointMetadataParser.cs" Link="Production\CustomEndpointMetadataParser.cs" />
     <Compile Include="..\Malx_AI\AtomicFileWriter.cs" Link="Production\AtomicFileWriter.cs" />
@@ -147,5 +156,6 @@
     <Compile Include="..\Malx_AI\KeyboardShortcutCatalog.cs" Link="Production\KeyboardShortcutCatalog.cs" />
     <Compile Include="..\Malx_AI\RunFailureAdvisor.cs" Link="Production\RunFailureAdvisor.cs" />
     <Compile Include="..\Malx_AI\AppFontPolicy.cs" Link="Production\AppFontPolicy.cs" />
+    <Compile Include="..\Malx_AI\Controls\ThinkingTraceModel.cs" Link="Production\ThinkingTraceModel.cs" />
   </ItemGroup>
 </Project>

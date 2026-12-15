@@ -29,6 +29,7 @@ namespace Malx_AI.Agent
         public const string Finish = "finish";
         public const string RecallContext = "recall_context";
         public const string UpdatePlan = "update_plan";
+        public const string RunToolSteps = ToolProgram.ToolName;
 
         public static readonly IReadOnlyList<string> All =
         [
@@ -47,17 +48,35 @@ namespace Malx_AI.Agent
             UseSkill,
             TakeScreenshot,
             Finish, RecallContext,
-            UpdatePlan
+            UpdatePlan,
+            RunToolSteps
         ];
 
         /// <summary>Tools that only observe. Everything else can change the machine.</summary>
         public static readonly IReadOnlySet<string> ReadOnly =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
-                ReadFile, ListDirectory, FindFiles, SearchText, CheckBackgroundTask, TakeScreenshot, Finish, RecallContext, UseSkill, UpdatePlan
+                ReadFile, ListDirectory, FindFiles, SearchText, CheckBackgroundTask, TakeScreenshot, Finish, RecallContext, UseSkill, UpdatePlan,
+                RunToolSteps
             };
 
         public static bool IsReadOnly(string? tool) => tool != null && ReadOnly.Contains(tool);
+
+        /// <summary>
+        /// Read-only tools that may run back to back from one model reply. The paper on harness
+        /// efficiency (arXiv 2612.13801, section 3.3) shows each extra round-trip re-reads the
+        /// whole context; reading three files should cost one request, not three.
+        /// </summary>
+        public static readonly IReadOnlySet<string> Batchable =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ReadFile, ListDirectory, FindFiles, SearchText, CheckBackgroundTask, RecallContext
+            };
+
+        public static bool IsBatchable(string? tool) => tool != null && Batchable.Contains(tool);
+
+        /// <summary>The most calls one reply may queue after its first.</summary>
+        public const int MaxBatchedCalls = 4;
 
         public static bool IsKnown(string? tool) =>
             tool != null && All.Any(name => string.Equals(name, tool, StringComparison.OrdinalIgnoreCase));

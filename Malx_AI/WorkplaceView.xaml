@@ -315,23 +315,48 @@
                                 FontSize="10.5"
                                 ToolTip="Toggle cloud or local models"
                                 AutomationProperties.Name="Cloud mode"/>
-                        <ComboBox x:Name="WorkplaceCloudModelCombo"
-                                  Height="26"
-                                  MinWidth="112"
-                                  FontSize="10.5"
-                                  Padding="6,2"
-                                  Margin="0,0,5,0"
-                                  VerticalAlignment="Center"
-                                  Visibility="Collapsed"
-                                  SelectionChanged="WorkplaceCloudModelCombo_SelectionChanged"
-                                  ToolTip="Select cloud model"
-                                  AutomationProperties.Name="Workplace cloud model">
-                            <ComboBoxItem x:Name="WorkplaceManagedModelComboItem" Content="DeepSeek 4.1F-1017" Tag="axiom-deepseek-4.1f-1017" ToolTip="Axiom subscription · DeepSeek V4.1 Flash 1017"/>
-                            <ComboBoxItem Content="DeepSeek V4F 1017" Tag="deepseek-v4f-1017" ToolTip="DeepSeek: DeepSeek V4.1 Flash 1017"/>
-                            <ComboBoxItem Content="Edios 1.5" Tag="edios-1.5" ToolTip="Google Gemma 4 31B (free)"/>
-                            <ComboBoxItem Content="Hepha 2.5 Coder" Tag="hepha-2.5-coder" ToolTip="NVIDIA Nemotron 3 Ultra (free)"/>
-                            <ComboBoxItem Content="Nemotron 3.5 Super VL" Tag="workplace-gpt-oss-20b" ToolTip="NVIDIA: Nemotron 3.5 Super VL (free)"/>
-                        </ComboBox>
+                        <Grid>
+                            <ComboBox x:Name="WorkplaceCloudModelCombo"
+                                      Height="26"
+                                      MinWidth="112"
+                                      FontSize="10.5"
+                                      Padding="6,2"
+                                      Margin="0,0,5,0"
+                                      VerticalAlignment="Center"
+                                      Visibility="Collapsed"
+                                      SelectionChanged="WorkplaceCloudModelCombo_SelectionChanged"
+                                      ToolTip="Select cloud model"
+                                      AutomationProperties.Name="Workplace cloud model">
+                                <ComboBoxItem x:Name="WorkplaceManagedModelComboItem" Content="DeepSeek 4.1F-1017" Tag="axiom-deepseek-4.1f-1017" ToolTip="Axiom subscription · DeepSeek V4.1 Flash 1017"/>
+                                <ComboBoxItem Content="DeepSeek V4F 1017" Tag="deepseek-v4f-1017" ToolTip="DeepSeek: DeepSeek V4.1 Flash 1017"/>
+                                <ComboBoxItem Content="Edios 1.5" Tag="edios-1.5" ToolTip="Google Gemma 4 31B (free)"/>
+                                <ComboBoxItem Content="Hepha 2.5 Coder" Tag="hepha-2.5-coder" ToolTip="NVIDIA Nemotron 3 Ultra (free)"/>
+                                <ComboBoxItem Content="Nemotron 3.5 Super VL" Tag="workplace-gpt-oss-20b" ToolTip="NVIDIA: Nemotron 3.5 Super VL (free)"/>
+                            </ComboBox>
+                            <!-- Local mode before a model is chosen used to show an empty box. -->
+                            <TextBlock Text="Choose a model"
+                                       IsHitTestVisible="False"
+                                       Margin="10,0,30,0"
+                                       VerticalAlignment="Center"
+                                       FontSize="10.5"
+                                       FontFamily="{DynamicResource AppUiFont}"
+                                       Foreground="{DynamicResource MutedTextBrush}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding SelectedItem, ElementName=WorkplaceCloudModelCombo}" Value="{x:Null}"/>
+                                                    <Condition Binding="{Binding Visibility, ElementName=WorkplaceCloudModelCombo}" Value="Visible"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
 
                         <Button x:Name="WorkplaceConfigButton"
                                 Click="WorkplaceConfigButton_Click"
@@ -1218,6 +1243,9 @@
                                 <Button x:Name="RightTabContextButton" Content="Context" Click="WorkplaceContextSidebarButton_Click" Style="{StaticResource SubtleButtonStyle}" FontSize="9.5" Padding="7,0" Height="24" Margin="0,0,4,0"/>
                                 <Button x:Name="RightTabCanvasButton" Content="Canvas" Click="RightTabCanvasButton_Click" Style="{StaticResource SubtleButtonStyle}" FontSize="9.5" Padding="7,0" Height="24" Margin="0,0,6,0"/>
                               </StackPanel>
+                                <Button x:Name="ProjectCanvasExpandButton" Click="ProjectCanvasExpandButton_Click" Style="{StaticResource PanelToggleButtonStyle}" ToolTip="Expand canvas" AutomationProperties.Name="Expand canvas" AutomationProperties.AutomationId="WorkplaceProjectCanvasExpandButton" Width="28" Height="28" Margin="0,0,4,0">
+                                    <Path Width="12" Height="12" Stretch="Uniform" Stroke="{DynamicResource DarkSecondaryBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M4,9 L4,4 L9,4 M15,4 L20,4 L20,9 M20,15 L20,20 L15,20 M9,20 L4,20 L4,15"/>
+                                </Button>
                                 <Button x:Name="ProjectCanvasToggleButton" Content="›" Click="ProjectCanvasToggleButton_Click" Style="{StaticResource PanelToggleButtonStyle}" ToolTip="Hide project canvas" AutomationProperties.Name="Hide project canvas" FontSize="17" Width="28" Height="28"/>
                             </StackPanel>
                         </Grid>

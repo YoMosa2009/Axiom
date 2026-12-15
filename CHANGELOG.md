@@ -1,5 +1,43 @@
 # Changelog
 
+## [Unreleased]
+
+Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
+
+### Added
+
+- **Free cloud trial.** New accounts can start a free $1 trial of Axiom's cloud models, valid for 30 days.
+- **@ComputerUse chat panel.** Follow the run as a conversation, add a message while it works, or stop it. A
+  new pointer and a glow around the screen, in your theme's colour, show when Axiom is in control.
+- **12 themes.** Switching theme now repaints the whole app at once, including windows and messages opened later.
+- **Several look-ups in one step.** Cloud models can run up to six searches, calculations or file reads in one
+  request, and a later one can use an earlier result. The Workplace agent can also read several files at once.
+- **Your rules stick.** Instructions like "don't use tables" or "keep it short" from earlier in a chat are
+  remembered for the rest of it, even after the older messages are trimmed.
+- **Pages checked before you see them.** A page or SVG made in Project Canvas is checked for being cut off,
+  broken or full of placeholders, and fixed once. A page that shows script errors or scrolls sideways is
+  fixed once more.
+- Project Canvas: an expand button, a better fit for the requested size, and real PDF export.
+- A thinking trace that shows the model's reasoning as it works.
+
+### Changed
+
+- Cloud chats send the same tool list on every message, which lets providers reuse their cached copy of the
+  prompt. With many connectors connected, their tools load only when a search needs them.
+- Workplace's task brief now says when the work counts as done, keeps your exact words when the goal had to be
+  shortened, and carries the rules you set earlier in the chat.
+- Connector actions that send, create or publish something now ask you first, and new items are private by default.
+- Models that keep getting one tool wrong now get a short reminder about it.
+- After a click in the agent's background browser, the agent gets only what changed on the page.
+
+### Fixed
+
+- Reply bubbles keep the theme's colours instead of the default ones.
+- Web search follows Bing redirect links, keeps quoted phrases, and returns partial results instead of
+  nothing when it times out.
+- A command that keeps timing out is stopped after two tries instead of being retried for the whole run.
+- The Workplace agent can read files you attach, including documents.
+
 ## [V1.17.0] - 2026-11-27
 
 Long tasks now get finished. The agent keeps working without you typing "continue", and remembers

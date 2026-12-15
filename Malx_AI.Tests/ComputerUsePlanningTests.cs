@@ -60,7 +60,7 @@ public class ComputerUsePlanningTests
     }
 
     [Fact]
-    public async Task RepeatedFailureIsBoundedAndPreservesTheReason()
+    public async Task PlannerRefusalEndsPlanningAtOnceAndPreservesTheReason()
     {
         int calls = 0;
         var result = await ComputerUsePlanning.CreateAsync(Request, "", (_, _, _) =>
@@ -69,7 +69,8 @@ public class ComputerUsePlanningTests
             return Task.FromResult("""{"error":"The requested destination could not be resolved."}""");
         }, CancellationToken.None);
         Assert.Null(result.Contract);
-        Assert.Equal(3, calls);
+        // Asking again returns the same refusal (owner logs: 5 sessions x 3 identical rejections).
+        Assert.Equal(1, calls);
         Assert.Contains("destination could not be resolved", result.Error);
     }
 
