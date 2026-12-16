@@ -88,7 +88,7 @@ namespace Malx_AI
             }
             catch (Exception ex)
             {
-                MessageBox.Show(
+                AxiomDialog.Show(
                     "Could not open the OAuth app folder:\n" + ex.Message,
                     "Connectors",
                     MessageBoxButton.OK,
@@ -371,7 +371,7 @@ namespace Malx_AI
             {
                 BringAxiomToForeground();
                 SetMcpConnectProgress(string.Empty, visible: false);
-                MessageBox.Show(
+                AxiomDialog.Show(
                     ex.Message,
                     "Connect Google",
                     MessageBoxButton.OK,
@@ -429,7 +429,7 @@ namespace Malx_AI
             {
                 BringAxiomToForeground();
                 SetMcpConnectProgress(string.Empty, visible: false);
-                MessageBox.Show(ex.Message, "Connect GitHub", MessageBoxButton.OK, MessageBoxImage.Information);
+                AxiomDialog.Show(ex.Message, "Connect GitHub", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             finally
             {
@@ -483,7 +483,7 @@ namespace Malx_AI
             {
                 BringAxiomToForeground();
                 SetMcpConnectProgress(string.Empty, visible: false);
-                MessageBox.Show(ex.Message, "Connect Todoist", MessageBoxButton.OK, MessageBoxImage.Information);
+                AxiomDialog.Show(ex.Message, "Connect Todoist", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             finally
             {
@@ -532,7 +532,7 @@ namespace Malx_AI
                 {
                     try { Clipboard.SetText(userCode); } catch { /* ignore */ }
                     SetMcpConnectProgress($"GitHub code: {userCode}  (copied — paste it in the browser)", visible: true);
-                    MessageBox.Show(
+                    AxiomDialog.Show(
                         "Enter this code on the GitHub page:\n\n" +
                         "        " + userCode + "\n\n" +
                         "(It is also copied to your clipboard — Ctrl+V on the GitHub page.)\n\n" +

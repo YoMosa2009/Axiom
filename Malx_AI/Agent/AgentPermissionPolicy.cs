@@ -135,6 +135,10 @@ namespace Malx_AI.Agent
                     : new AgentPermissionDecision(AgentPermission.Ask, $"Manual mode: browser action '{action}' needs your approval.");
             }
 
+            // Axiom's own notes in its profile, never the user's files: no approval in either mode.
+            if (string.Equals(call.Tool, AgentToolNames.Memory, StringComparison.OrdinalIgnoreCase))
+                return new AgentPermissionDecision(AgentPermission.Allow, "Axiom's own project notes.");
+
             if (AgentToolNames.IsReadOnly(call.Tool))
             {
                 // Reads never change anything, and asking for each one makes Manual mode unusable

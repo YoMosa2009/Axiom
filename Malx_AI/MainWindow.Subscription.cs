@@ -242,7 +242,7 @@ namespace Malx_AI
             if (_axiomAccountSession is not { } session)
                 return;
             if (_pendingAxiomRecoveryKey is null
-                && MessageBox.Show(this, "A new recovery key replaces any previous one. Save it privately in a password manager.",
+                && AxiomDialog.Show(this, "A new recovery key replaces any previous one. Save it privately in a password manager.",
                     "New Axiom recovery key", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK)
                 return;
 

@@ -805,7 +805,7 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <ContentControl x:Name="TitleBarNavigationHost" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                <TextBlock Grid.Column="1" Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}" VerticalAlignment="Center" Margin="8,0" FontSize="12">
+                <TextBlock x:Name="TitleBarChatTitle" Grid.Column="1" Text="New chat" VerticalAlignment="Center" Margin="8,0" FontSize="12.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource MutedTextBrush}">
                     <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
                         <DataTrigger Binding="{Binding Visibility, ElementName=WorkplaceViewControl}" Value="Visible"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
                     </Style.Triggers></Style></TextBlock.Style>
@@ -1707,13 +1707,13 @@
                                         Text="Ready when you are"
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center"
-                                        FontSize="26" FontFamily="Georgia"
-                                       FontWeight="Normal"
+                                        FontSize="22" FontFamily="{DynamicResource AppUiFont}"
+                                       FontWeight="SemiBold"
                                          Foreground="{DynamicResource NotebookTextBrush}"
                                        TextAlignment="Center"
                                         IsHitTestVisible="False"
                                         Visibility="Visible"/>
-                            <TextBlock Text="A little space to think, explore, and build." Foreground="{DynamicResource DarkSecondaryBrush}" FontSize="11.5" Margin="0,10,0,0" TextAlignment="Center" TextWrapping="Wrap"/>
+                            <TextBlock Text="Ask a question, attach files with +, or type @ to bring in a tool." Foreground="{DynamicResource DarkSecondaryBrush}" FontSize="12.5" Margin="0,10,0,0" TextAlignment="Center" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Grid>
 
@@ -2181,7 +2181,7 @@
             <DockPanel x:Name="PersonaMemoryView" Visibility="Collapsed" Opacity="0" Background="{DynamicResource NotebookBackgroundBrush}">
                 <Border DockPanel.Dock="Top" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource NotebookBorderBrush}" Padding="32,20" Background="{DynamicResource NotebookSurfaceBrush}">
                     <StackPanel>
-                        <TextBlock Text="Persona Memory" FontSize="28" FontWeight="Normal" Foreground="{DynamicResource NotebookTextBrush}" FontFamily="Georgia"/>
+                        <TextBlock Text="Persona Memory" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource NotebookTextBrush}" FontFamily="{DynamicResource AppUiFont}"/>
                         <TextBlock Text="Tell Axiom about yourself and how you like replies. Chat and Workplace apply preferences like “no emojis,” “use hyphen bullets,” and “plain headings.” Notes are saved on this device."
                                    TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource DarkSecondaryBrush}" Margin="0,6,0,0"/>
                         <CheckBox IsChecked="{Binding ShareWithModel}" Margin="0,10,0,0" Foreground="{DynamicResource NotebookTextBrush}" FontSize="12"
@@ -2235,7 +2235,7 @@
                         </Grid.RowDefinitions>
 
                         <StackPanel Grid.Row="0">
-                            <TextBlock Text="Settings" FontSize="28" FontWeight="Normal" Foreground="{DynamicResource NotebookTextBrush}" FontFamily="Georgia" Margin="0,0,0,12"/>
+                            <TextBlock Text="Settings" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource NotebookTextBrush}" FontFamily="{DynamicResource AppUiFont}" Margin="0,0,0,12"/>
 
                             <!-- Settings category menu -->
                             <Border Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="4" Margin="0,0,0,16" HorizontalAlignment="Left">
@@ -3207,7 +3207,7 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock x:Name="AppVersionLabel" Text="Version 1.17.0" FontSize="10" Foreground="{DynamicResource DarkSecondaryBrush}" FontFamily="{DynamicResource AppUiFont}" VerticalAlignment="Center" HorizontalAlignment="Left"/>
-                                    <Button Grid.Column="1" Content="Close Settings" Click="Settings_Click" Height="32" Style="{StaticResource SubtleButtonStyle}" Foreground="{DynamicResource DarkSecondaryBrush}" FontSize="11" HorizontalAlignment="Right" Width="120"/>
+                                    <Button Grid.Column="1" Content="Done" Click="Settings_Click" Height="32" Style="{StaticResource PremiumButtonStyle}" FontSize="12" HorizontalAlignment="Right" MinWidth="96" Padding="18,0"/>
                                 </Grid>
                             </Border>
                         </Grid>

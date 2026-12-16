@@ -279,6 +279,47 @@
 
         <Style TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}"/>
 
+        <!-- List rows: a soft rounded highlight and an accent edge for the selected row, instead of
+             the stock grey selection box with its dotted focus rectangle. -->
+        <Style TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="Margin" Value="0,0,0,1"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Foreground" Value="{DynamicResource NotebookTextBrush}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Grid SnapsToDevicePixels="True">
+                            <Border x:Name="Hover" CornerRadius="6" Background="{DynamicResource NotebookTextBrush}" Opacity="0"/>
+                            <Border x:Name="Edge" Width="3" CornerRadius="1.5" Margin="0,5" HorizontalAlignment="Left"
+                                    Background="{DynamicResource PrimaryAccentBrush}" Visibility="Collapsed"/>
+                            <Border x:Name="Focus" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource PrimaryAccentBrush}" Opacity="0"/>
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Hover" Property="Opacity" Value="0.05"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Hover" Property="Opacity" Value="0.09"/>
+                                <Setter TargetName="Edge" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Focus" Property="Opacity" Value="0.6"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style TargetType="ToolTip">
             <Setter Property="FontFamily" Value="{DynamicResource AppUiFont}"/>
             <Setter Property="Background" Value="{DynamicResource NotebookSurfaceBrush}"/>

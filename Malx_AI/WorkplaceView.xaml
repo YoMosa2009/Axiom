@@ -546,6 +546,34 @@
                              workplace, built in code-behind and numbered to match the prompt index. -->
                         <WrapPanel x:Name="WorkplaceAttachmentTrayPanel" Orientation="Horizontal"
                                    Margin="2,2,2,4" Visibility="Collapsed"/>
+                        <!-- Goal banner: a long goal (/goal) the agent works on over several runs. -->
+                        <Border x:Name="GoalBanner" Visibility="Collapsed" Background="{DynamicResource NotebookSurfaceBrush}"
+                                BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,0,0,6"
+                                AutomationProperties.Name="Goal">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="GoalStatusDot" Width="8" Height="8" CornerRadius="4" Margin="2,0,10,0" VerticalAlignment="Center"
+                                        Background="{DynamicResource PrimaryAccentBrush}"/>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <TextBlock x:Name="GoalObjectiveText" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource NotebookTextBrush}"/>
+                                    <TextBlock x:Name="GoalStatusText" FontSize="11" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource DarkSecondaryBrush}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="GoalPauseResumeButton" Click="GoalPauseResume_Click" Height="26" Padding="10,0" FontSize="11"
+                                            Style="{StaticResource SubtleButtonStyle}" Margin="0,0,6,0"/>
+                                    <Button x:Name="GoalClearButton" Click="GoalClear_Click" Height="26" Width="26" Padding="0" FontSize="11"
+                                            Style="{StaticResource SubtleButtonStyle}" ToolTip="Remove this goal" AutomationProperties.Name="Remove goal">
+                                        <TextBlock Text="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10"/>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
                         <!-- Question card: the run asked the user something (ask_user) and waits here
                              for the answer. Built in code (WorkplaceView.AskUser.cs). -->
                         <Border x:Name="AgentQuestionPanel" Visibility="Collapsed" Background="{DynamicResource NotebookBackgroundBrush}"
@@ -754,6 +782,14 @@
                                                 <StackPanel Orientation="Horizontal">
                                                     <TextBlock Text="&#xE723;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11.5" LineHeight="Auto" Foreground="{DynamicResource DarkSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                                                     <TextBlock Text="Attach Files…" FontSize="11.5" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Button>
+                                            <Button Click="WorkplaceSetGoalMenu_Click" AutomationProperties.Name="Set a goal"
+                                                    ToolTip="A bigger task Axiom works on over several runs, until it is done. Same as typing /goal."
+                                                    HorizontalContentAlignment="Left" Padding="9,6" Height="30" Background="Transparent" BorderThickness="0">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="&#xE7C1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11.5" LineHeight="Auto" Foreground="{DynamicResource DarkSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                    <TextBlock Text="Set a goal…" FontSize="11.5" VerticalAlignment="Center"/>
                                                 </StackPanel>
                                             </Button>
                                                                                     <Border Height="1" Background="{DynamicResource NotebookBorderBrush}" Margin="6,7"/>
@@ -984,6 +1020,26 @@
                                     HorizontalAlignment="Stretch" MinWidth="0" MaxWidth="960"
                                     Background="#1C1A18" BorderBrush="#2C2926" BorderThickness="1">
                                 <StackPanel>
+                                    <!-- A compaction divider: the run paused to shorten its context and carries on. -->
+                                    <Grid x:Name="CompactionStrip" Visibility="Collapsed" AutomationProperties.Name="{Binding Content}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Height="1" VerticalAlignment="Center" Background="{DynamicResource NotebookBorderBrush}" Margin="0,0,12,0"/>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="&#xE8EB;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" Margin="0,1,7,0"
+                                                       Foreground="{DynamicResource PrimaryAccentBrush}" VerticalAlignment="Center"/>
+                                            <local:ShimmerTextBlock x:Name="CompactionShimmer" Text="{Binding Content}" FontSize="11.5" FontWeight="SemiBold"
+                                                                    BaseColor="#A1A1AA" HighlightColor="#FFFFFF" ShimmerDurationSeconds="2"
+                                                                    TextWrapping="Wrap" MaxWidth="560" Visibility="Collapsed"/>
+                                            <TextBlock x:Name="CompactionDoneText" Text="{Binding Content}" FontSize="11.5"
+                                                       Foreground="{DynamicResource DarkSecondaryBrush}" TextWrapping="Wrap" MaxWidth="560"
+                                                       ToolTip="Long tasks fill the model's context window. Axiom summarises the older steps so the model can keep working on the same task."/>
+                                        </StackPanel>
+                                        <Border Grid.Column="2" Height="1" VerticalAlignment="Center" Background="{DynamicResource NotebookBorderBrush}" Margin="12,0,0,0"/>
+                                    </Grid>
                                     <DockPanel x:Name="CardMetaRow" Margin="0,0,0,8">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <Ellipse Width="6" Height="6" VerticalAlignment="Center" Margin="0,0,7,0">
@@ -1186,9 +1242,39 @@
                                     <local:WorkplaceChangeSummary x:Name="CompletedChangesSummary" Margin="0,16,0,0"
                                         Visibility="{Binding HasFileChanges, Converter={StaticResource BooleanToVisibilityConverter}}"
                                         ReviewRequested="CompletedChanges_Review" UndoRequested="CompletedChanges_Undo" FileReviewRequested="CompletedChanges_ReviewFile"/>
+                                    <!-- Checkpoint: go back to before this message. A pill on the bubble's bottom edge, shown on hover;
+                                         the negative bottom margin keeps it from adding height to the bubble. -->
+                                    <Button x:Name="RewindMessageButton" Click="RewindMessage_Click" Tag="{Binding}" Visibility="Collapsed"
+                                            HorizontalAlignment="Right" Height="20" Margin="0,-2,4,-20" Padding="8,0" FontSize="10.5" Opacity="0"
+                                            Style="{StaticResource SubtleButtonStyle}" Background="{DynamicResource NotebookBackgroundBrush}"
+                                            ToolTip="Rewind: go back to before this message (files, conversation, or both)"
+                                            AutomationProperties.Name="Rewind to before this message">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE7A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10.5" Margin="0,1,5,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="Rewind" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
                                 </StackPanel>
                             </Border>
                             <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding Role}" Value="compaction">
+                                    <Setter TargetName="CardShell" Property="Background" Value="Transparent"/>
+                                    <Setter TargetName="CardShell" Property="BorderThickness" Value="0"/>
+                                    <Setter TargetName="CardShell" Property="Padding" Value="8,2"/>
+                                    <Setter TargetName="CardShell" Property="Margin" Value="4,2,20,2"/>
+                                    <Setter TargetName="CardMetaRow" Property="Visibility" Value="Collapsed"/>
+                                    <Setter TargetName="WorkplaceCardContentText" Property="Visibility" Value="Collapsed"/>
+                                    <Setter TargetName="WorkplaceCardGenerationStatusText" Property="Visibility" Value="Collapsed"/>
+                                    <Setter TargetName="CompactionStrip" Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding Role}" Value="compaction"/>
+                                        <Condition Binding="{Binding IsCompacting}" Value="True"/>
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter TargetName="CompactionShimmer" Property="Visibility" Value="Visible"/>
+                                    <Setter TargetName="CompactionDoneText" Property="Visibility" Value="Collapsed"/>
+                                </MultiDataTrigger>
                                 <DataTrigger Binding="{Binding Role}" Value="user">
                                     <Setter TargetName="CardShell" Property="HorizontalAlignment" Value="Right"/>
                                     <Setter TargetName="CardShell" Property="MinWidth" Value="0"/>
@@ -1201,7 +1287,14 @@
                                     <Setter TargetName="CardShell" Property="BorderThickness" Value="1"/>
                                     <Setter TargetName="CardMetaRow" Property="Visibility" Value="Collapsed"/>
                                     <Setter TargetName="CopyWorkplaceMessageButton" Property="Visibility" Value="Collapsed"/>
+                                    <Setter TargetName="RewindMessageButton" Property="Visibility" Value="Visible"/>
                                 </DataTrigger>
+                                <Trigger SourceName="CardShell" Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="RewindMessageButton" Property="Opacity" Value="0.85"/>
+                                </Trigger>
+                                <Trigger SourceName="RewindMessageButton" Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="RewindMessageButton" Property="Opacity" Value="1"/>
+                                </Trigger>
                                 <DataTrigger Binding="{Binding ShowGeneratingStatusInCard}" Value="True">
                                     <Setter TargetName="WorkplaceCardGenerationStatusText" Property="Visibility" Value="Visible"/>
                                     <Setter TargetName="WorkplaceCardContentText" Property="Visibility" Value="Collapsed"/>

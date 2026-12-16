@@ -66,6 +66,12 @@ namespace Malx_AI.Agent
         /// <summary>How far a run carries on by itself. Null: it ends where it used to and waits for the user.</summary>
         public AgentAutonomy? Autonomy { get; init; }
 
+        /// <summary>
+        /// The project's own build or type check (<see cref="ProjectChecks"/>), run before a run that
+        /// changed files may finish. Null: no check for this project. Returns null when it does not apply.
+        /// </summary>
+        public Func<IReadOnlyCollection<string>, CancellationToken, Task<ProjectCheckResult?>>? ProjectCheck { get; init; }
+
         /// <summary>Longest tool result put in front of the model.</summary>
         public int ObservationChars { get; init; } = 6000;
 

@@ -28,6 +28,8 @@ namespace Malx_AI.Agent
         public const string TakeScreenshot = "take_screenshot";
         public const string Finish = "finish";
         public const string RecallContext = "recall_context";
+        /// <summary>The agent's own notes about the project between sessions (AgentMemoryStore).</summary>
+        public const string Memory = "project_memory";
         public const string UpdatePlan = "update_plan";
         public const string RunToolSteps = ToolProgram.ToolName;
         public const string AskUser = AskUserRequest.ToolName;
@@ -50,6 +52,7 @@ namespace Malx_AI.Agent
             TakeScreenshot,
             Finish, RecallContext,
             UpdatePlan,
+            Memory,
             RunToolSteps,
             AskUser
         ];

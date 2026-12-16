@@ -6,6 +6,22 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
 
 ### Added
 
+- **Rewind.** Hover over one of your Workplace messages and press Rewind to go back to before it: put back the
+  files the agent changed since, remove the conversation from there on, or both. A confirm step lists the files
+  first; files you edited yourself since are left alone. Works after restarting Axiom.
+- **You see when Axiom compacts.** A long task now shows a "Compacting context" line in the chat while Axiom makes
+  room, then how much it saved, and the agent carries on with your task by itself. A model that says the request is
+  too long no longer ends the task: Axiom compacts and tries again.
+- **Build checks.** In Auto mode, before the agent says it is done, Axiom runs your project's own build or type
+  check (dotnet build, npm typecheck or tsc, cargo check, go build, ruff) and gives the agent the errors to fix,
+  up to three rounds. The run card shows each check.
+- **A map of your project.** The agent starts with a short, ranked list of your project's main files and what
+  they define, so it finds the right place sooner.
+- **Goals.** Type `/goal` and a bigger task (or pick "Set a goal…" in the + menu), and Axiom works on it over
+  several runs until it is done, needs you, or stops making progress. A bar above the message box shows progress,
+  with Pause and Resume. A goal that was running when Axiom closed comes back paused.
+- **Review changes with comments.** "Review" on a run's changes opens a diff where you click a line (or Shift+click
+  a range) to leave a comment. Send them all at once and the agent fixes them and answers each one.
 - **Axiom asks when it needs to.** When a Workplace task is unclear in a way that matters, Axiom now asks you on a
   question card with a few choices, its recommendation first, or room for your own answer, and waits. It looks things
   up before asking, never asks for permission to continue, and asks at most once per task on Light and Medium effort
@@ -26,6 +42,12 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
 
 ### Changed
 
+- **A cleaner, more Axiom-looking app.** Confirmations and errors now open in Axiom's own dialog instead of the grey
+  Windows box. Headings use Axiom's own typeface, the title bar names the chat you have open, the empty chat says
+  what you can do, and list rows highlight the same way everywhere.
+- **Axiom remembers your projects.** In Workplace, the agent keeps short notes about each project between sessions,
+  such as how to build it or a preference you stated. Only a one-line index goes into each run, and a note is read only
+  when it matters, so long-term use stays cheap. Keys, tokens and passwords are never saved.
 - Cloud chats send the same tool list on every message, which lets providers reuse their cached copy of the
   prompt. With many connectors connected, their tools load only when a search needs them.
 - Workplace's task brief now says when the work counts as done, keeps your exact words when the goal had to be

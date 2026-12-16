@@ -148,6 +148,19 @@ namespace Malx_AI.Agent
         /// <summary>Called after the run's history is compacted, with a one-line description for logs.</summary>
         public Action<string>? Compacted { get; set; }
 
+        /// <summary>
+        /// Called when a compaction starts (estimated tokens so far) and when it ends (what changed),
+        /// so the user sees why the run paused and that it carries on with the same task.
+        /// </summary>
+        public Action<int>? CompactionStarting { get; set; }
+        public Action<AgentCompactionNotice>? CompactionFinished { get; set; }
+
+        /// <summary>Called with each build check's result, for the run card.</summary>
+        public Action<ProjectCheckResult>? ProjectChecked { get; set; }
+
+        /// <summary>"Request too long" recoveries per run: compact and ask again, then give up honestly.</summary>
+        private const int MaxOverflowRecoveries = 3;
+
         /// <summary>Called with why a model turn failed, for logs.</summary>
         public Action<string>? ModelFailed { get; set; }
 
@@ -232,6 +245,8 @@ namespace Malx_AI.Agent
                 ? new List<AgentExchange>(AgentContextManager.CompactExchanges(initialHistory))
                 : new List<AgentExchange>();
             int consecutiveProtocolErrors = 0;
+            int overflowRecoveries = 0;
+            bool forceCompaction = false;
             AgentToolCall? lastToolCall = null;
             int consecutiveIdenticalCalls = 0;
             var timedOutCommandFamilies = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -241,6 +256,9 @@ namespace Malx_AI.Agent
             var callCounts = new Dictionary<string, int>(StringComparer.Ordinal);
             var fileReads = new Dictionary<string, AgentReadCoverage>(StringComparer.OrdinalIgnoreCase);
             bool changedSomething = false;
+            bool changedSinceProjectCheck = false;
+            int projectCheckRounds = 0;
+            string? lastProjectCheckFingerprint = null;
             // Two counts. Looking after a change only earns a reminder; steps that bring nothing
             // new (the same result again) are what close a run.
             int stepsSinceLastChange = 0;
@@ -329,6 +347,49 @@ namespace Malx_AI.Agent
                                 + "Continue now without waiting for the user. Do the remaining work with your tools. "
                                 + "If an item cannot be done, close it and say why. Only if you truly need the user, end your reply with a line starting \""
                                 + AgentAutonomy.NeedsUserMarker + "\".");
+                            return true;
+                        }
+                    }
+                }
+
+                // The project's own build or type check, on the files as they are now. Errors go
+                // back to the model; a check that cannot run, times out or passes lets it finish.
+                if (policy.ProjectCheck != null && changedSinceProjectCheck && projectCheckRounds < ProjectChecks.MaxRoundsPerRun
+                    && currentStep < stepLimit - 2)
+                {
+                    changedSinceProjectCheck = false;
+                    reportActivity?.Invoke("Checking the build");
+                    List<string> changedFull = changedFiles.Select(p =>
+                    {
+                        try { return System.IO.Path.IsPathRooted(p) || string.IsNullOrEmpty(_scope.WorkingDirectory) ? p : System.IO.Path.GetFullPath(System.IO.Path.Combine(_scope.WorkingDirectory, p)); }
+                        catch { return p; }
+                    }).ToList();
+                    ProjectCheckResult? check = null;
+                    try
+                    {
+                        check = await policy.ProjectCheck(changedFull, token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch
+                    {
+                        check = null;
+                    }
+                    finally
+                    {
+                        reportActivity?.Invoke(null);
+                    }
+                    if (check != null)
+                    {
+                        try { ProjectChecked?.Invoke(check); }
+                        catch { /* display only */ }
+                        if (check.Outcome == ProjectCheckOutcome.Failed && check.Fingerprint != lastProjectCheckFingerprint)
+                        {
+                            projectCheckRounds++;
+                            lastProjectCheckFingerprint = check.Fingerprint;
+                            SendBack("Fixing build errors", ProjectChecks.FormatForModel(check, changedFull, projectCheckRounds));
                             return true;
                         }
                     }
@@ -474,12 +535,38 @@ namespace Malx_AI.Agent
                     DeliverUserMessages();
                     DeliverBackgroundWakeups();
 
-                    if (compactor != null)
+                    if (compactor != null && (forceCompaction || compactor.ShouldCompact(goal, history)))
                     {
-                        string? compacted = await compactor.CompactIfNeededAsync(
-                            goal, history, model, changedFiles, Plan, reportActivity, token).ConfigureAwait(false);
+                        bool overflow = forceCompaction;
+                        forceCompaction = false;
+                        int estimate = compactor.EstimateTokens(goal, history);
+                        try { CompactionStarting?.Invoke(estimate); }
+                        catch { /* display only */ }
+                        string? compacted = null;
+                        try
+                        {
+                            compacted = await compactor.CompactIfNeededAsync(
+                                goal, history, model, changedFiles, Plan, reportActivity, token).ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            bool changed = compacted != null && compactor.LastTokensBefore > 0
+                                && !compacted.StartsWith("nothing worth compacting", StringComparison.Ordinal);
+                            var notice = new AgentCompactionNotice(
+                                changed ? compactor.LastTokensBefore : estimate,
+                                changed ? compactor.LastTokensAfter : estimate,
+                                changed, overflow, compacted ?? "not needed");
+                            try { CompactionFinished?.Invoke(notice); }
+                            catch { /* display only */ }
+                        }
                         if (compacted != null)
                         {
+                            if (compactor.LastTokensBefore > 0 && !compacted.StartsWith("nothing worth compacting", StringComparison.Ordinal))
+                            {
+                                history.Add(new AgentExchange(
+                                    new AgentToolCall(AgentRunCompactor.ContinueTool, new Dictionary<string, string>()),
+                                    AgentRunCompactor.ContinuationNote(Plan)));
+                            }
                             try { Compacted?.Invoke(compacted); }
                             catch { /* logging only */ }
                         }
@@ -528,6 +615,25 @@ namespace Malx_AI.Agent
                     catch (AgentFatalException fatal)
                     {
                         return new AgentRunResult(fatal.Message, steps, false, false, history);
+                    }
+                    catch (AgentContextOverflowException overflow)
+                    {
+                        // The request no longer fits the model. Compact (harder than the estimate
+                        // asked for) and ask again: the task and plan are unchanged, so the run
+                        // simply carries on. Bounded, so a window too small for even the newest
+                        // steps ends with an honest message instead of a loop.
+                        ReportModelFailure("Context overflow: " + overflow.Message);
+                        if (compactor != null && overflowRecoveries++ < MaxOverflowRecoveries && compactor.PrepareForOverflow(history))
+                        {
+                            forceCompaction = true;
+                            step--;
+                            continue;
+                        }
+
+                        return new AgentRunResult(
+                            "The task's context no longer fits this model, even after compacting. Anything already done is listed above. "
+                            + "Continue in a new message, or switch to a model with a larger context window.",
+                            steps, false, false, history);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
@@ -977,6 +1083,7 @@ namespace Malx_AI.Agent
                             if (changedPath.Length > 0 && !changedFiles.Contains(changedPath, StringComparer.OrdinalIgnoreCase))
                                 changedFiles.Add(changedPath);
                             checkedSinceLastChange = false;
+                            changedSinceProjectCheck = true;
                         }
                     }
                     else

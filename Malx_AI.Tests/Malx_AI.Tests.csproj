@@ -74,6 +74,9 @@
     <Compile Include="..\Malx_AI\CloudToolReliability.cs" Link="Production\CloudToolReliability.cs" />
     <Compile Include="..\Malx_AI\ConstraintLedger.cs" Link="Production\ConstraintLedger.cs" />
     <Compile Include="..\Malx_AI\AskUser.cs" Link="Production\AskUser.cs" />
+    <Compile Include="..\Malx_AI\WorkplaceRewind.cs" Link="Production\WorkplaceRewind.cs" />
+    <Compile Include="..\Malx_AI\WorkplaceGoal.cs" Link="Production\WorkplaceGoal.cs" />
+    <Compile Include="..\Malx_AI\DiffReview.cs" Link="Production\DiffReview.cs" />
     <Compile Include="..\Malx_AI\ToolProgram.cs" Link="Production\ToolProgram.cs" />
     <Compile Include="..\Malx_AI\CouncilHandoff.cs" Link="Production\CouncilHandoff.cs" />
     <Compile Include="..\Malx_AI\ArtifactPreflight.cs" Link="Production\ArtifactPreflight.cs" />
@@ -128,6 +131,9 @@
     <Compile Include="..\Malx_AI\Agent\AgentProjectInstructions.cs" Link="Production\Agent\AgentProjectInstructions.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentPlan.cs" Link="Production\Agent\AgentPlan.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentCompaction.cs" Link="Production\Agent\AgentCompaction.cs" />
+    <Compile Include="..\Malx_AI\Agent\ProjectChecks.cs" Link="Production\Agent\ProjectChecks.cs" />
+    <Compile Include="..\Malx_AI\Agent\RepoMap.cs" Link="Production\Agent\RepoMap.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentMemory.cs" Link="Production\Agent\AgentMemory.cs" />
     <Compile Include="..\Malx_AI\ModelSettingsRegistry.cs" Link="Production\ModelSettingsRegistry.cs" />
     <Compile Include="..\Malx_AI\ConversationEvidence.cs" Link="Production\ConversationEvidence.cs" />
     <Compile Include="..\Malx_AI\Agent\WorkplaceTaskTrackerFileService.cs" Link="Production\Agent\WorkplaceTaskTrackerFileService.cs" />

@@ -106,7 +106,7 @@
             </Grid.RowDefinitions>
 
             <StackPanel>
-                <TextBlock Text="Welcome to Axiom" FontSize="30" FontFamily="Georgia" LineHeight="Auto"/>
+                <TextBlock Text="Welcome to Axiom" FontSize="26" FontFamily="{DynamicResource AppUiFont}" FontWeight="SemiBold" LineHeight="Auto"/>
                 <TextBlock Text="Choose how Axiom runs AI. You can switch any time in Settings."
                            FontSize="13" LineHeight="Auto" Foreground="{DynamicResource DarkSecondaryBrush}" Margin="0,8,0,22" TextWrapping="Wrap"/>
             </StackPanel>
@@ -217,7 +217,7 @@
                         <TextBlock Text="Back" LineHeight="Auto" Foreground="{DynamicResource DarkSecondaryBrush}"/>
                     </StackPanel>
                 </Button>
-                <TextBlock Text="Pick a model for this computer" FontSize="26" FontFamily="Georgia" LineHeight="Auto"/>
+                <TextBlock Text="Pick a model for this computer" FontSize="22" FontFamily="{DynamicResource AppUiFont}" FontWeight="SemiBold" LineHeight="Auto"/>
                 <TextBlock Text="Bigger models give better answers but need more memory. The recommended one is the largest that runs well here."
                            FontSize="12" LineHeight="Auto" Foreground="{DynamicResource DarkSecondaryBrush}" Margin="0,6,0,14" TextWrapping="Wrap"/>
             </StackPanel>

@@ -394,26 +394,11 @@ namespace Malx_AI
         private const string ReasoningOnlyResponseNotice = "The model spent this turn on reasoning and returned no answer. Open \u201CView reasoning\u201D to see it, or turn Thinking off (or raise the response limit) and try again.";
         private const string LocalMathLatexInstruction = "When writing mathematical expressions, use LaTeX notation. Use single dollar signs for inline math and double dollar signs for standalone equations on their own line.";
 
+        // One steady heading: a rotating set of chatbot pleasantries ("I'm here to help") read as a
+        // generic chat wrapper.
         private static readonly string[] EmptyChatGreetings =
         [
-            "What's on your mind",
-            "What are we solving today",
-            "What do you want to explore",
-            "Ready when you are",
-            "What's the goal today",
-            "Let's get to work",
-            "What do you need",
-            "Ask me anything",
-            "Take your time",
-            "Let's figure it out",
-            "Where should we begin",
-            "I'm here to help",
-            "Your next step",
-            "Let's make progress",
-            "What matters most",
-            "Tell me your idea",
-            "Let's think it through",
-            "You've got this"
+            "What are we working on?"
         ];
 
         private const string NormalChatAttachmentDialogFilter = "Supported files (documents;spreadsheets;presentations;e-books;notebooks;code;images)|*.pdf;*.txt;*.md;*.markdown;*.json;*.jsonc;*.xml;*.yaml;*.yml;*.toml;*.csv;*.tsv;*.xlsx;*.docx;*.pptx;*.odt;*.ods;*.odp;*.epub;*.ipynb;*.rtf;*.log;*.ini;*.config;*.cs;*.js;*.ts;*.jsx;*.tsx;*.html;*.htm;*.css;*.sql;*.py;*.java;*.cpp;*.c;*.h;*.go;*.rs;*.rb;*.php;*.ps1;*.bat;*.sh;*.tex;*.srt;*.vtt;*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp|Documents (*.pdf;*.docx;*.pptx;*.odt;*.odp;*.epub;*.rtf;*.txt;*.md)|*.pdf;*.docx;*.pptx;*.odt;*.odp;*.epub;*.rtf;*.txt;*.md;*.markdown|Spreadsheets and data (*.xlsx;*.ods;*.csv;*.tsv;*.json;*.ipynb)|*.xlsx;*.ods;*.csv;*.tsv;*.json;*.ipynb|Images (*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp|All files (*.*)|*.*";
@@ -1301,7 +1286,7 @@ namespace Malx_AI
 
             if (!UpdateCheckService.CanApplyUpdates)
             {
-                MessageBox.Show(
+                AxiomDialog.Show(
                     "Automatic installation is disabled in Visual Studio/Debug builds. Test it from a clean Release publish ZIP.",
                     "Axiom updater",
                     MessageBoxButton.OK,
@@ -1541,7 +1526,7 @@ namespace Malx_AI
         {
             if (sender is Button b && b.Tag is PinnedMessageEntry p)
             {
-                MessageBox.Show(p.Content, $"Pinned Message ({p.Timestamp:HH:mm:ss})", MessageBoxButton.OK, MessageBoxImage.Information);
+                AxiomDialog.Show(p.Content, $"Pinned Message ({p.Timestamp:HH:mm:ss})", MessageBoxButton.OK, MessageBoxImage.Information);
             }
         }
 
@@ -1936,7 +1921,7 @@ namespace Malx_AI
             }
             catch (Exception ex)
             {
-                MessageBox.Show(
+                AxiomDialog.Show(
                     "Could not open the data folder:\n" + ex.Message,
                     "Open data folder",
                     MessageBoxButton.OK,
@@ -1946,7 +1931,7 @@ namespace Malx_AI
 
         private void ResetLocalAppDataButton_Click(object sender, RoutedEventArgs e)
         {
-            MessageBoxResult confirm = MessageBox.Show(
+            MessageBoxResult confirm = AxiomDialog.Show(
                 "This permanently deletes chats, Workplace sessions, menu/settings values, connectors, API keys, and caches " +
                 "for this app profile only:\n\n" + AppDataPaths.Root +
                 "\n\nIt does not modify the installed/published app files. Other profiles (for example Axiom-Dev vs Axiom) are left alone." +
@@ -1960,7 +1945,7 @@ namespace Malx_AI
 
             if (!AppDataPaths.TryResetAllLocalData(out string? error))
             {
-                MessageBox.Show(
+                AxiomDialog.Show(
                     "Could not fully reset local data:\n" + (error ?? "Unknown error") +
                     "\n\nClose Axiom and delete the folder manually if needed.",
                     "Reset failed",
@@ -1969,7 +1954,7 @@ namespace Malx_AI
                 return;
             }
 
-            MessageBox.Show(
+            AxiomDialog.Show(
                 "Local app data was cleared (chats, Workplace, settings/menu state, connectors, keys, caches). " +
                 "Axiom will now exit — open it again for a fresh start.",
                 "Reset complete",
@@ -2324,6 +2309,7 @@ namespace Malx_AI
             SetRandomEmptyChatGreeting();
             _chatContent[_currentChatId] = "";
             _chatNames[_currentChatId] = chatName;
+            RefreshTitleBarChatTitle();
 
             // Start each new chat with a fresh branch lineage to avoid cross-topic KV bleed.
             _branches.Clear();
@@ -2665,6 +2651,7 @@ namespace Malx_AI
             _documentRetriever.ClearChunks();
             ResetNormalProjectCanvas();
             _chatNames[chatId] = chatName;
+            RefreshTitleBarChatTitle();
 
             ChatSession? persisted = null;
             if (_jsonPersistence != null)
@@ -2749,6 +2736,26 @@ namespace Malx_AI
             return string.IsNullOrWhiteSpace(title) ? "New chat" : title;
         }
 
+        /// <summary>The title bar names the open chat; the window title stays "Axiom - Chat" for the taskbar.</summary>
+        private void RefreshTitleBarChatTitle()
+        {
+            if (FindName("TitleBarChatTitle") is not TextBlock label)
+                return;
+            if (PersonaMemoryView.IsVisible)
+            {
+                label.Text = "Persona memory";
+                label.ToolTip = null;
+                label.SetResourceReference(TextBlock.ForegroundProperty, "NotebookTextBrush");
+                return;
+            }
+            string name = _currentChatId >= 0 && _chatNames.TryGetValue(_currentChatId, out string? n) ? n : string.Empty;
+            bool placeholder = string.IsNullOrWhiteSpace(name) || System.Text.RegularExpressions.Regex.IsMatch(name, @"^Chat\d+$")
+                || string.Equals(name, "New chat", StringComparison.OrdinalIgnoreCase);
+            label.Text = placeholder ? "New chat" : name;
+            label.ToolTip = placeholder ? null : name;
+            label.SetResourceReference(TextBlock.ForegroundProperty, placeholder ? "MutedTextBrush" : "NotebookTextBrush");
+        }
+
         private void UpdateCurrentChatTitle(string userMessage)
         {
             if (_currentChatId < 0)
@@ -2767,6 +2774,7 @@ namespace Malx_AI
 
             string title = BuildAutomaticChatTitle(userMessage);
             _chatNames[_currentChatId] = title;
+            RefreshTitleBarChatTitle();
 
             Button? chatButton = ChatHistoryStack.Children
                 .OfType<Button>()
@@ -2797,6 +2805,7 @@ namespace Malx_AI
 
             string newName = dialog.ChatName;
             _chatNames[chatId] = newName;
+            RefreshTitleBarChatTitle();
             if (_jsonPersistence != null)
                 await Task.Run(() => _jsonPersistence.UpdateChatMetadata(chatId, name: newName));
             if (chatId == _currentChatId)
@@ -2825,6 +2834,7 @@ namespace Malx_AI
 
         private void RebuildNormalChatHistoryUi()
         {
+            Dispatcher.BeginInvoke(new Action(RefreshTitleBarChatTitle), System.Windows.Threading.DispatcherPriority.Background);
             List<ChatIndexEntry> index = _jsonPersistence?.GetChatIndex() ?? [];
             if (_currentChatId >= 0 && !index.Any(item => item.Id == _currentChatId))
             {
@@ -3603,8 +3613,10 @@ namespace Malx_AI
                     Role = card.Role,
                     Content = card.Content,
                     Timestamp = card.Timestamp,
-                    ModelLabel = card.ModelLabel
+                    ModelLabel = card.ModelLabel,
+                    CheckpointRoot = card.CheckpointRoot
                 }).ToList(),
+                Goal = snapshot.Goal,
                 SystemNotifications = (snapshot.SystemNotifications ?? []).Select(notification => new WorkplaceChatMessageDto
                 {
                     Role = notification.Role,
@@ -4459,6 +4471,7 @@ namespace Malx_AI
                 {
                     _modelName = string.IsNullOrWhiteSpace(snapshot.ModelName) ? _modelName : snapshot.ModelName;
                     _currentChatId = snapshot.CurrentChatId;
+                    RefreshTitleBarChatTitle();
                     _chatMessages.Clear();
                     _chatDocuments.Clear();
                     foreach (var msg in snapshot.Messages)

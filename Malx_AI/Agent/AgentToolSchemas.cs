@@ -110,6 +110,13 @@ namespace Malx_AI.Agent
             UseSkillDefinition,
 
             UpdatePlanDefinition,
+            Define(
+                AgentToolNames.Memory,
+                "Your notes about this project, kept between sessions. save (name, description, content) records something a future session needs and cannot get from the code; read (name) opens a note listed in PROJECT MEMORY; forget (name) removes a wrong one; list shows them. Never save keys, tokens or passwords.",
+                ("action", "string", "One of: save, read, forget, list.", true),
+                ("name", "string", "Short note name, e.g. 'build steps' or 'user prefers tabs'.", false),
+                ("description", "string", "One line saying what the note holds (shown in the index).", false),
+                ("content", "string", "The note itself, for save.", false)),
             // A question card for the user (budget and refusals: AskUserPolicy / AskUserSession).
             new OpenRouterToolDefinition(AgentToolNames.AskUser, AskUserRequest.Description, AskUserRequest.Schema()),
             // Several reads in one request, a later one able to use an earlier result.

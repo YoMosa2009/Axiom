@@ -270,7 +270,7 @@ namespace Malx_AI
         }
 
         private bool ConfirmSidebarDelete(string title, string detail)
-            => MessageBox.Show(this, detail, title, MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) == MessageBoxResult.OK;
+            => AxiomDialog.Show(this, detail, title, MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) == MessageBoxResult.OK;
 
         private void WorkplaceSearchBox_TextChanged(object sender, TextChangedEventArgs e)
             => ApplyWorkplaceSearchFilter();

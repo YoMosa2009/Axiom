@@ -124,6 +124,13 @@ namespace Malx_AI.Agent
                     return "Updating the plan";
                 case AgentToolNames.RecallContext:
                     return "Looking back at earlier work";
+                case AgentToolNames.Memory:
+                    return call.Arg("action").Trim().ToLowerInvariant() switch
+                    {
+                        "save" or "update" => "Noting " + Quote(call.Arg("name"), 40) + " for future sessions",
+                        "forget" or "delete" => "Removing the outdated note " + Quote(call.Arg("name"), 40),
+                        _ => "Checking my notes on this project"
+                    };
                 case AgentToolNames.UseSkill:
                     return "Reading the " + Quote(call.Arg("name"), 40) + " skill";
                 case AgentToolNames.Finish:

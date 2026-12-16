@@ -1348,7 +1348,7 @@ namespace Malx_AI
                     if (NormalChatToolHarness.IsMutatingConnectorTool(name))
                     {
                         string summary = NormalChatToolHarness.DescribeToolCallForConfirmation(name, connectorArguments);
-                        bool allowed = await Dispatcher.InvokeAsync(() => MessageBox.Show(
+                        bool allowed = await Dispatcher.InvokeAsync(() => AxiomDialog.Show(
                             Window.GetWindow(this),
                             $"The model wants to use a connector to make a change:\n\n{summary}\n\nAllow it?",
                             "Allow this action?", MessageBoxButton.YesNo, MessageBoxImage.Question,
@@ -2255,7 +2255,8 @@ namespace Malx_AI
                     Timestamp = msg.Timestamp == default ? DateTime.Now : msg.Timestamp,
                     AttachedImagePaths = msg.AttachedImagePaths?.ToList() ?? new List<string>(),
                     FileChanges = msg.FileChanges?.ToList() ?? new List<WorkplaceFileChange>(),
-                    ModelLabel = msg.ModelLabel
+                    ModelLabel = msg.ModelLabel,
+                    CheckpointRoot = msg.CheckpointRoot
                 };
 
                 if (NotificationRoles.Contains(message.Role))
@@ -2392,6 +2393,7 @@ namespace Malx_AI
             SyncContextControls();
 
             RestoreWorkspaceCollections(snapshot);
+            RestoreGoal(snapshot.Goal);
             // The model's conversation was never saved, only the cards: rebuild it from them so a
             // reopened chat continues with its context (WorkplaceHistoryRestore).
             _chatHistory.Clear();
@@ -4745,7 +4747,7 @@ namespace Malx_AI
 
         private void ClearDocuments_Click(object sender, RoutedEventArgs e)
         {
-            if (MessageBox.Show(
+            if (AxiomDialog.Show(
                     "Remove every file retained in this Workplace project's knowledge base? This cannot be undone.",
                     "Clear Project Knowledge Base",
                     MessageBoxButton.YesNo,
@@ -11749,6 +11751,8 @@ namespace Malx_AI
 
         private async Task SendQueryAsync()
         {
+            if (_scriptedTurnPrompt == null && TryHandleGoalCommand())
+                return;
             bool ownsRun = !_isProcessing;
             using var evidence = new ConversationEvidence(AppDataPaths.Root, "workplace-" + _projectKnowledgeBaseId,
                 string.Join("\n\n", _chatCards.Select(c => c.Role + ":\n" + c.Content)) + "\nCurrent user request:\n" + QueryInput.Text);
@@ -11851,23 +11855,26 @@ namespace Malx_AI
                 return;
             }
 
-            List<string> pendingImagePaths = _documents
+            // A goal or review run brings its own brief and leaves the user's draft and attachments alone.
+            bool scriptedRun = _scriptedTurnPrompt != null;
+            List<string> pendingImagePaths = scriptedRun ? new List<string>() : _documents
                 .Where(d => d.IsPending && d.IsImage && !string.IsNullOrWhiteSpace(d.FilePath))
                 .Select(d => d.FilePath)
                 .ToList();
-            bool hasPendingAttachments = _documents.Any(d => d.IsPending);
+            bool hasPendingAttachments = !scriptedRun && _documents.Any(d => d.IsPending);
 
-            if (string.IsNullOrWhiteSpace(QueryInput.Text) && !string.IsNullOrWhiteSpace(_lastCancelledRunPrompt) && !hasPendingAttachments)
+            if (!scriptedRun && string.IsNullOrWhiteSpace(QueryInput.Text) && !string.IsNullOrWhiteSpace(_lastCancelledRunPrompt) && !hasPendingAttachments)
             {
                 QueryInput.Text = _lastCancelledRunPrompt;
             }
 
-            if (string.IsNullOrWhiteSpace(QueryInput.Text) && !hasPendingAttachments)
+            if (!scriptedRun && string.IsNullOrWhiteSpace(QueryInput.Text) && !hasPendingAttachments)
             {
                 AppendChat("error", "Query is empty.");
                 return;
             }
-            ApplyReplyContextToQuery();
+            if (!scriptedRun)
+                ApplyReplyContextToQuery();
 
             bool hasRequiredLocalModel = _isSingleModelMode
                 ? !string.IsNullOrWhiteSpace(_singleModel.ModelPath)
@@ -11931,21 +11938,24 @@ namespace Malx_AI
             RefineButton.Visibility = Visibility.Collapsed;
             RevisionNoticeBlock.Text = "Issues were found and the output was revised.";
             RevisionNoticeBlock.Visibility = Visibility.Collapsed;
-            string userQuery = (QueryInput.Text ?? string.Empty).Trim();
+            string userQuery = scriptedRun ? _scriptedTurnPrompt! : (QueryInput.Text ?? string.Empty).Trim();
             _liveBrowser.Reset();
             CloseWorkplaceMentionPopup();
             if (userQuery.Length == 0)
                 userQuery = pendingImagePaths.Count > 0 ? "Analyze the attached image(s)." : "Analyze the attached file(s).";
-            EnsureAutoSessionTitle(userQuery);
+            EnsureAutoSessionTitle(scriptedRun && _scriptedTurnTitle != null ? _scriptedTurnTitle : userQuery);
             EnsureSessionTrackerUpdated(userQuery, "Starting task...");
             ReportAgentActivity("Working");
             _submittedRunPrompt = userQuery;
             _lastCancelledRunPrompt = string.Empty;
             string userInstruction = userQuery;
-            QueryInput.Text = string.Empty;
-            foreach (DocumentInfo doc in _documents)
+            if (!scriptedRun)
             {
-                doc.IsPending = false;
+                QueryInput.Text = string.Empty;
+                foreach (DocumentInfo doc in _documents)
+                {
+                    doc.IsPending = false;
+                }
             }
             RefreshWorkplaceAttachmentTray();
             Guid? refinementParentId = null;
@@ -11963,6 +11973,13 @@ namespace Malx_AI
             {
                 // A message sent mid-run is already in the chat where the user wrote it.
                 _councilFollowUpAlreadyShown = false;
+            }
+            else if (_scriptedTurnDisplay != null)
+            {
+                // A goal or review run: the chat shows a short version, the model gets the whole brief.
+                AppendChat("user", _scriptedTurnDisplay, pendingImagePaths);
+                _chatHistory.Add(("user", _scriptedTurnDisplay));
+                _scriptedTurnDisplay = null;
             }
             else
             {
@@ -19151,9 +19168,11 @@ namespace Malx_AI
                     Timestamp = c.Timestamp,
                     AttachedImagePaths = c.AttachedImagePaths?.ToList() ?? new List<string>(),
                     FileChanges = c.FileChanges.ToList(),
-                    ModelLabel = c.ModelLabel
+                    ModelLabel = c.ModelLabel,
+                    CheckpointRoot = c.CheckpointRoot
                 }).ToList(),
                 SystemNotifications = new List<WorkplaceChatMessageDto>(),
+                Goal = _goal,
                 ProjectKnowledgeBaseId = _projectKnowledgeBaseId,
                 Documents = _documents.Select(d => new WorkplaceDocumentDto
                 {
@@ -20353,7 +20372,7 @@ namespace Malx_AI
                 return;
             }
 
-            var formatResult = MessageBox.Show("Export Council output as Markdown? Click No for plain text.", "Export Format", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            var formatResult = AxiomDialog.Show("Export Council output as Markdown? Click No for plain text.", "Export Format", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
             if (formatResult == MessageBoxResult.Cancel)
                 return;
 

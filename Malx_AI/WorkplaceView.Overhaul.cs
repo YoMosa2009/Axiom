@@ -143,6 +143,7 @@ namespace Malx_AI
         public void ResetWorkspaceSession(string? projectFolderPath)
         {
             ResetWorkspaceSession();
+            RestoreGoal(null);
             _sessionTitle = "New session";
             _activeTrackerFilePath = string.Empty;
             _sessionTouchedFiles.Clear();

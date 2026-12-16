@@ -31,6 +31,7 @@ namespace Malx_AI
         private IReadOnlyList<WorkplaceCanvasFileLink> _canvasFiles = Array.Empty<WorkplaceCanvasFileLink>();
         private bool _fileChangesExpanded;
         private bool _canUndoFileChanges;
+        private bool _isCompacting;
 
         public IReadOnlyList<WorkplaceCanvasFileLink> CanvasFiles
         {
@@ -83,6 +84,22 @@ namespace Malx_AI
         }
 
         public string Role { get; init; } = "system";
+
+        /// <summary>
+        /// On a user message that started an Agent Access run: the folder of that run's undo record.
+        /// Rewinding to this message undoes this run and every later one, newest first.
+        /// </summary>
+        public string? CheckpointRoot { get; set; }
+
+        /// <summary>User messages can be rewound to (the conversation, and files when runs followed).</summary>
+        public bool CanRewind => string.Equals(Role, "user", StringComparison.Ordinal);
+
+        /// <summary>A "compaction" row whose compaction is still running (shimmers; the text says what is happening).</summary>
+        public bool IsCompacting
+        {
+            get => _isCompacting;
+            set { _isCompacting = value; OnPropertyChanged(); }
+        }
 
         /// <summary>Tool steps a Council or Single Model role took while this card was live.</summary>
         public List<string> ActivitySteps { get; } = new();
@@ -276,6 +293,7 @@ namespace Malx_AI
             "warning" => "Warning",
             "notice" => "Notice",
             "memory" => "Memory",
+            "compaction" => "Context",
             _ => "System"
         };
 

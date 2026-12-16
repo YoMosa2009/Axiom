@@ -351,7 +351,7 @@ namespace Malx_AI
             {
                 if (string.IsNullOrWhiteSpace(nameBox.Text) || string.IsNullOrWhiteSpace(instructionsBox.Text))
                 {
-                    MessageBox.Show(dialog, "Enter a name and instructions for the Skill.", "Create Skill", MessageBoxButton.OK, MessageBoxImage.Information);
+                    AxiomDialog.Show(dialog, "Enter a name and instructions for the Skill.", "Create Skill", MessageBoxButton.OK, MessageBoxImage.Information);
                     return;
                 }
 

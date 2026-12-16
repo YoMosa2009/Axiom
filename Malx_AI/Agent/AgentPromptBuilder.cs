@@ -239,6 +239,7 @@ namespace Malx_AI.Agent
             builder.AppendLine("- search_text: pattern, optional path, optional file_pattern");
             builder.AppendLine("- update_plan: plan  (for work of 3+ steps: the whole checklist, one step per line as [ ] pending, [>] in progress or [x] done)");
             builder.AppendLine("- ask_user: question, options (2-4 choices separated by |, recommended first)  (only as the ASKING THE USER section allows)");
+            builder.AppendLine("- project_memory: action (save|read|forget|list), name, description, content  (only as the PROJECT MEMORY section allows, when it is present)");
             builder.AppendLine("- finish: summary  (call this when the task is done)");
             builder.AppendLine();
             builder.AppendLine("When the work is complete, call finish with a short summary. Any message without a JSON block is treated as your final answer to the user.");

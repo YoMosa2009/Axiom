@@ -245,7 +245,7 @@ namespace Malx_AI
             Debug.WriteLine($"Unhandled dispatcher exception: {e.Exception}");
             DiagnosticsService.RecordCrash("App.DispatcherUnhandledException", e.Exception);
             _ = BackendLogService.LogErrorAsync("App.DispatcherUnhandledException", e.Exception);
-            MessageBox.Show(BuildUserFacingErrorText(e.Exception, critical: false), "Axiom — Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            AxiomDialog.Show(BuildUserFacingErrorText(e.Exception, critical: false), "Axiom — Error", MessageBoxButton.OK, MessageBoxImage.Error);
             e.Handled = true;
         }
 

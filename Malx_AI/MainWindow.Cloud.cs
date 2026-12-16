@@ -1733,7 +1733,7 @@ namespace Malx_AI
         private async Task<bool> ConfirmConnectorWriteAsync(string connectorName, string toolName, string argumentsJson)
         {
             string summary = NormalChatToolHarness.DescribeToolCallForConfirmation(toolName, argumentsJson);
-            return await Dispatcher.InvokeAsync(() => MessageBox.Show(
+            return await Dispatcher.InvokeAsync(() => AxiomDialog.Show(
                 this,
                 $"The model wants to use {connectorName} to make a change:\n\n{summary}\n\nAllow it?",
                 "Allow this action?",

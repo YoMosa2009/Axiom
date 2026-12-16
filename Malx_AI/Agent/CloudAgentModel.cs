@@ -477,6 +477,8 @@ namespace Malx_AI.Agent
                 }
                 catch (OpenRouterCustomEndpointFatalException fatal)
                 {
+                    if (AgentContextOverflowException.Matches(fatal.Message))
+                        throw new AgentContextOverflowException(fatal.Message, fatal);
                     throw new AgentFatalException(fatal.Message, fatal);
                 }
                 catch (OpenRouterRateLimitedException rateLimited)
@@ -496,6 +498,11 @@ namespace Malx_AI.Agent
                 catch (Exception ex)
                 {
                     lastFailure = ex;
+
+                    // The same over-long request fails the same way every time: hand it back to
+                    // the session, which compacts and asks again, instead of retrying it here.
+                    if (AgentContextOverflowException.Matches(ex.Message))
+                        throw new AgentContextOverflowException(ex.Message, ex);
 
                     // A model the provider has withdrawn fails the same way every time. Say so
                     // plainly instead of retrying and calling it a transient problem (Dots3-Note

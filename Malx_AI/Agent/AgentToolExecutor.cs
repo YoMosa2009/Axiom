@@ -100,6 +100,44 @@ namespace Malx_AI.Agent
         private readonly Func<int, CancellationToken, Task<(byte[] PngBytes, int Width, int Height)>>? _screenCaptureAsync;
         private readonly Func<string, int, CancellationToken, Task<AgentScreenshot>>? _windowCaptureAsync;
 
+        /// <summary>The project's memory store, or null where project memory is not offered.</summary>
+        public AgentMemoryStore? Memory { get; set; }
+
+        private AgentToolResult ProjectMemory(AgentToolCall call)
+        {
+            if (Memory == null)
+                return AgentToolResult.Fail("Project memory is only available when Agent Access works in a project folder.");
+            string action = call.Arg("action").Trim().ToLowerInvariant();
+            string name = call.Arg("name");
+            try
+            {
+                switch (action)
+                {
+                    case "save":
+                    case "update":
+                        return AgentToolResult.Ok(Memory.Save(name, call.Arg("description"), call.Arg("content")));
+                    case "read":
+                        return Memory.Read(name) is { } text
+                            ? AgentToolResult.Ok(text)
+                            : AgentToolResult.Fail($"No note named \"{name}\". Notes: " + string.Join(", ", Memory.Entries().Select(e => e.Slug)));
+                    case "forget":
+                    case "delete":
+                        return Memory.Forget(name)
+                            ? AgentToolResult.Ok($"Forgot \"{name}\".")
+                            : AgentToolResult.Fail($"No note named \"{name}\".");
+                    case "list":
+                        string index = Memory.IndexForPrompt();
+                        return AgentToolResult.Ok(index.Length == 0 ? "No notes yet." : index);
+                    default:
+                        return AgentToolResult.Fail("action must be save, read, forget or list.");
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                return AgentToolResult.Fail(ex.Message);
+            }
+        }
+
         public AgentToolExecutor(
             AgentScope scope,
             AgentFileBackup? backup = null,
@@ -211,6 +249,7 @@ namespace Malx_AI.Agent
                 {
                     AgentToolNames.RecallContext => AgentToolResult.Ok(ConversationEvidence.Current?.Read(call.Arg("query"),
                         int.TryParse(call.Arg("offset"), out int offset) ? offset : 0, _maxReadChars - 128) ?? "No active conversation evidence archive."),
+                    AgentToolNames.Memory => ProjectMemory(call),
                     AgentToolNames.RunCommand => await RunCommandAsync(call, token),
                     AgentToolNames.ReadFile => await ReadFileAsync(call, token),
                     AgentToolNames.WriteFile => WriteFile(call),
