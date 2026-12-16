@@ -201,7 +201,7 @@ namespace Malx_AI.Agent
                 return AgentToolResult.Fail(AgentSession.DesktopIsolationMessage);
             try
             {
-                if (_workplaceToolAsync != null && call.Tool.ToLowerInvariant() is AgentToolNames.BrowserControl or AgentToolNames.UseSkill or AgentToolNames.TakeScreenshot)
+                if (_workplaceToolAsync != null && call.Tool.ToLowerInvariant() is AgentToolNames.BrowserControl or AgentToolNames.UseSkill or AgentToolNames.TakeScreenshot or AgentToolNames.AskUser)
                 {
                     AgentToolResult? result = await _workplaceToolAsync(call, token);
                     if (result != null)
@@ -227,6 +227,7 @@ namespace Malx_AI.Agent
                     AgentToolNames.TakeScreenshot => await TakeScreenshotAsync(call, token),
                     AgentToolNames.Finish => AgentToolResult.Ok("done"),
                     AgentToolNames.RunToolSteps => await RunToolStepsAsync(call, token),
+                    AgentToolNames.AskUser => AgentToolResult.Ok("Questions are not available here. Make the most sensible choice, say which you chose, and carry on."),
                     _ => AgentToolResult.Fail($"Unknown tool '{call.Tool}'.")
                 };
             }

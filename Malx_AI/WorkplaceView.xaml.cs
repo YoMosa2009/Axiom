@@ -1013,6 +1013,8 @@ namespace Malx_AI
                 defs.Add(AgentToolSchemas.LiveBrowserDefinition);
                 if (HasAttachedWorkplaceSkills)
                     defs.Add(AgentToolSchemas.UseSkillDefinition);
+                if (IsAskUserAvailable)
+                    defs.Add(new OpenRouterToolDefinition(AskUserRequest.ToolName, AskUserRequest.Description, AskUserRequest.Schema()));
             }
 
             if (_isWebSearchEnabled)
@@ -1253,6 +1255,8 @@ namespace Malx_AI
 
                 if (name.Equals(AgentToolNames.UseSkill, StringComparison.OrdinalIgnoreCase))
                     return ReadWorkplaceSkill(ReadToolArgument(root, "name")).ToObservation();
+                if (name.Equals(AskUserRequest.ToolName, StringComparison.OrdinalIgnoreCase))
+                    return await AskUserFromCloudToolAsync(root, token);
                 if (name.Equals(AgentToolNames.BrowserControl, StringComparison.OrdinalIgnoreCase))
                 {
                     var browser = await ExecuteLiveBrowserAsync(ReadToolArgument(root, "action"), ReadToolArgument(root, "url"),

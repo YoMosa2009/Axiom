@@ -143,6 +143,7 @@ namespace Malx_AI.Agent
             + "Do not stop to report progress, to ask whether to continue, or to announce what you will do next: do it. "
             + "For work of 3 or more steps keep a plan with update_plan, and keep going until every item is done and checked, "
             + "or closed with the reason it cannot be done. Choose sensible defaults for small decisions and say which you chose. "
+            + "When you need a decision or information only the user has and ask_user is available with questions left, ask with it and keep going. "
             + "Stop for the user only when you need information or credentials only they have, when the next step is destructive "
             + "or hard to undo and they have not approved it, or when they or their instructions told you to wait. Then finish "
             + "everything else first and end your reply with a line that starts \"" + NeedsUserMarker + "\" followed by the one question.\n"

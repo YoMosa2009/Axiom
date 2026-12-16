@@ -546,6 +546,13 @@
                              workplace, built in code-behind and numbered to match the prompt index. -->
                         <WrapPanel x:Name="WorkplaceAttachmentTrayPanel" Orientation="Horizontal"
                                    Margin="2,2,2,4" Visibility="Collapsed"/>
+                        <!-- Question card: the run asked the user something (ask_user) and waits here
+                             for the answer. Built in code (WorkplaceView.AskUser.cs). -->
+                        <Border x:Name="AgentQuestionPanel" Visibility="Collapsed" Background="{DynamicResource NotebookBackgroundBrush}"
+                                BorderBrush="{DynamicResource PrimaryAccentBrush}" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,6"
+                                AutomationProperties.Name="Question from Axiom" KeyboardNavigation.TabNavigation="Cycle">
+                            <StackPanel x:Name="AgentQuestionHost"/>
+                        </Border>
                         <!-- Approval gate: Manual mode parks the run here until the user answers. -->
                         <Border x:Name="AgentApprovalBar" Visibility="Collapsed" Background="{DynamicResource NotebookBackgroundBrush}"
                                 BorderBrush="{DynamicResource PrimaryAccentBrush}" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,6">

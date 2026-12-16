@@ -73,6 +73,7 @@
     <Compile Include="..\Malx_AI\AppThemeRecolorMap.cs" Link="Production\AppThemeRecolorMap.cs" />
     <Compile Include="..\Malx_AI\CloudToolReliability.cs" Link="Production\CloudToolReliability.cs" />
     <Compile Include="..\Malx_AI\ConstraintLedger.cs" Link="Production\ConstraintLedger.cs" />
+    <Compile Include="..\Malx_AI\AskUser.cs" Link="Production\AskUser.cs" />
     <Compile Include="..\Malx_AI\ToolProgram.cs" Link="Production\ToolProgram.cs" />
     <Compile Include="..\Malx_AI\CouncilHandoff.cs" Link="Production\CouncilHandoff.cs" />
     <Compile Include="..\Malx_AI\ArtifactPreflight.cs" Link="Production\ArtifactPreflight.cs" />

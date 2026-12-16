@@ -110,6 +110,8 @@ namespace Malx_AI.Agent
             UseSkillDefinition,
 
             UpdatePlanDefinition,
+            // A question card for the user (budget and refusals: AskUserPolicy / AskUserSession).
+            new OpenRouterToolDefinition(AgentToolNames.AskUser, AskUserRequest.Description, AskUserRequest.Schema()),
             // Several reads in one request, a later one able to use an earlier result.
             new OpenRouterToolDefinition(AgentToolNames.RunToolSteps,
                 ToolProgram.Description(AgentToolNames.Batchable.OrderBy(n => n, StringComparer.Ordinal)),

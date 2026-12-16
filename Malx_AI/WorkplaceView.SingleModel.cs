@@ -262,6 +262,11 @@ namespace Malx_AI
             EnsureSessionTrackerUpdated(runContext.UserPrompt, "Running single model task...");
             string systemPrompt = BuildSingleModelSystemPrompt(runContext)
                 + $"\n\n[MANDATORY TRACKER FILE]\nUpdate '{GetOrResolveTrackerFilePath()}' if using workspace files.";
+            // Cloud and Hybrid Single Model runs may ask through the question card (ask_user).
+            if (_isCloudModeEnabled)
+                systemPrompt += "\n\n" + AskUserPolicy.Instructions(BeginAskUserSession(capableModel: true));
+            else
+                _askUserSession = null;
             string payload = BuildSingleModelPayload(runContext, contextState, knowledgePacket, hasKnowledge, sharedVocabularySection);
             ReasoningParser.ParsedResponse result = await ExecuteCouncilRoleAsync(
                 CouncilRole.Builder,

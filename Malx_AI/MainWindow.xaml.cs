@@ -2448,10 +2448,17 @@ namespace Malx_AI
 
         private async Task DeleteWorkplaceAsync(int deleteId)
         {
-            if (deleteId < 0 || _workplaceChats.Count <= 1 || !_workplaceChats.ContainsKey(deleteId))
+            if (deleteId < 0 || !_workplaceChats.ContainsKey(deleteId))
                 return;
 
+            if (WorkplaceViewControl.IsAgentRunActive && deleteId == _currentWorkplaceChatId)
+            {
+                ShowTransientStatus("Stop the running task before deleting this session.");
+                return;
+            }
+
             bool deletingCurrent = deleteId == _currentWorkplaceChatId;
+            string deletedName = _workplaceChatNames.TryGetValue(deleteId, out string? oldName) ? oldName : "Session";
             _workplaceChats.Remove(deleteId);
             _workplaceChatNames.Remove(deleteId);
             _workplaceProjectFolders.Remove(deleteId);
@@ -2461,6 +2468,16 @@ namespace Malx_AI
             {
                 RebuildWorkplaceHistoryUi();
                 await QueueCoordinatedChatPersistenceAsync(false, false, true, false);
+                ShowTransientStatus($"Deleted {deletedName}");
+                return;
+            }
+
+            // Deleting the last session leaves a fresh, empty one, the way a new install starts.
+            if (_workplaceChats.Count == 0)
+            {
+                _currentWorkplaceChatId = -1;
+                await CreateWorkplaceInProjectAsync(null);
+                ShowTransientStatus($"Deleted {deletedName}");
                 return;
             }
 
@@ -2478,6 +2495,7 @@ namespace Malx_AI
 
             // Await the save so the deletion is guaranteed to be persisted immediately.
             await QueueCoordinatedChatPersistenceAsync(false, false, true, false);
+            ShowTransientStatus($"Deleted {deletedName}");
         }
 
         private void AddWorkplaceToHistory(string name, int workplaceId)

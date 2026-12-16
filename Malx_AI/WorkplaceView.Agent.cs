@@ -531,6 +531,10 @@ namespace Malx_AI
         /// </summary>
         private bool TryPostMessageToRunningAgent()
         {
+            // An open question card takes the message as its answer.
+            if (TryAnswerPendingQuestionFromComposer())
+                return true;
+
             if (_agentInbox == null)
                 return false;
 
@@ -827,6 +831,8 @@ namespace Malx_AI
                 browserSummary: GetDetectedBrowserSummaryForPrompt(),
                 visionCapable: visionCapable,
                 modelName: GetAgentCardModelName() is { } agentModelName && agentModelName != "Agent" ? agentModelName : null);
+            // Question budget for this run: cloud, Hybrid and local 4B+ models (Full tier) may ask.
+            systemPrompt += "\n\n" + AskUserPolicy.Instructions(BeginAskUserSession(capableModel: tier == AgentTier.Full));
             string capabilities = _capabilityRegistry.BuildSystemInstruction(userQuery, "Workplace Agent", includeMatchedSkills: false);
             if (capabilities.Length > 0)
                 systemPrompt += "\n\n" + capabilities;
@@ -1404,10 +1410,17 @@ namespace Malx_AI
             _ => 6000
         };
 
+        /// <summary>True while a Workplace run is working (the sidebar will not delete its session then).</summary>
+        internal bool IsAgentRunActive => _isProcessing;
+
         private void FinishAgentRunUi()
         {
             ReportAgentActivity(null);
             HideAgentApprovalBar();
+            // A run that ends while its question is open leaves no card behind.
+            _pendingAsk?.TrySetResult(null);
+            _pendingAsk = null;
+            HideAskPanel();
             _isProcessing = false;
             SendButton.IsEnabled = true;
             SendButton.ToolTip = _isSingleModelMode ? "Run Single Model Agent" : "Run Builder";

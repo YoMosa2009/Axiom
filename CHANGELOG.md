@@ -6,6 +6,10 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
 
 ### Added
 
+- **Axiom asks when it needs to.** When a Workplace task is unclear in a way that matters, Axiom now asks you on a
+  question card with a few choices, its recommendation first, or room for your own answer, and waits. It looks things
+  up before asking, never asks for permission to continue, and asks at most once per task on Light and Medium effort
+  (twice on High and Extra High, three times on Ultra). "Let Axiom decide" uses its recommendation.
 - **Free cloud trial.** New accounts can start a free $1 trial of Axiom's cloud models, valid for 30 days.
 - **@ComputerUse chat panel.** Follow the run as a conversation, add a message while it works, or stop it. A
   new pointer and a glow around the screen, in your theme's colour, show when Axiom is in control.
@@ -32,6 +36,8 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
 
 ### Fixed
 
+- **Deleting Workplace sessions.** Each session in the Workplace list now has a "..." button with Rename and Delete,
+  as Chat does, and you can delete your last session too (a fresh one takes its place).
 - Reply bubbles keep the theme's colours instead of the default ones.
 - Web search follows Bing redirect links, keeps quoted phrases, and returns partial results instead of
   nothing when it times out.

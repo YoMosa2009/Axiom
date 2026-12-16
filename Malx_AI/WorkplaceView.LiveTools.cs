@@ -40,6 +40,9 @@ namespace Malx_AI
             if (call.Tool.Equals(AgentToolNames.TakeScreenshot, StringComparison.OrdinalIgnoreCase))
                 return await TryHeadlessScreenshotAsync(call, token);
 
+            if (call.Tool.Equals(AgentToolNames.AskUser, StringComparison.OrdinalIgnoreCase))
+                return await AskUserFromAgentAsync(call, token);
+
             string action = call.Arg("action").Trim().ToLowerInvariant();
             if (action == "search")
             {

@@ -30,6 +30,7 @@ namespace Malx_AI.Agent
         public const string RecallContext = "recall_context";
         public const string UpdatePlan = "update_plan";
         public const string RunToolSteps = ToolProgram.ToolName;
+        public const string AskUser = AskUserRequest.ToolName;
 
         public static readonly IReadOnlyList<string> All =
         [
@@ -49,7 +50,8 @@ namespace Malx_AI.Agent
             TakeScreenshot,
             Finish, RecallContext,
             UpdatePlan,
-            RunToolSteps
+            RunToolSteps,
+            AskUser
         ];
 
         /// <summary>Tools that only observe. Everything else can change the machine.</summary>
@@ -57,7 +59,7 @@ namespace Malx_AI.Agent
             new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 ReadFile, ListDirectory, FindFiles, SearchText, CheckBackgroundTask, TakeScreenshot, Finish, RecallContext, UseSkill, UpdatePlan,
-                RunToolSteps
+                RunToolSteps, AskUser
             };
 
         public static bool IsReadOnly(string? tool) => tool != null && ReadOnly.Contains(tool);

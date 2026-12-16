@@ -239,12 +239,6 @@ namespace Malx_AI
             if (sender is not MenuItem { Tag: int workplaceId })
                 return;
 
-            if (_workplaceChats.Count <= 1)
-            {
-                ShowTransientStatus("Axiom keeps at least one workplace. Create another before deleting this one.");
-                return;
-            }
-
             await DeleteWorkplaceAsync(workplaceId);
         }
 
@@ -494,12 +488,33 @@ namespace Malx_AI
             };
             ageBlock.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush");
 
+            // The same "..." button the Chat list has, shown on hover: right-click alone was the only
+            // way to reach Rename and Delete here, and nothing on screen said so.
+            var moreButton = new Button
+            {
+                Style = (Style)FindResource("SidebarItemMoreButtonStyle"),
+                Height = 22,
+                Margin = new Thickness(2, 0, 0, 0),
+                ToolTip = "More: rename or delete"
+            };
+            System.Windows.Automation.AutomationProperties.SetName(moreButton, "More options for " + title);
+            moreButton.Click += (_, e) =>
+            {
+                menu.PlacementTarget = moreButton;
+                menu.Placement = PlacementMode.Bottom;
+                menu.IsOpen = true;
+                e.Handled = true;
+            };
+
             var grid = new Grid { Height = 26, Margin = new Thickness(indentLeft, 0, 4, 0) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.Children.Add(titleBlock);
             Grid.SetColumn(ageBlock, 1);
             grid.Children.Add(ageBlock);
+            Grid.SetColumn(moreButton, 2);
+            grid.Children.Add(moreButton);
 
             var button = new Button
             {
