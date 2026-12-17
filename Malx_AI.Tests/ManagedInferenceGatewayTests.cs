@@ -499,6 +499,13 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
 
     private async Task<(AgentModelReply Reply, int Calls)> RunAgentTurnAgainst(string stream, AgentTurnLimits limits)
     {
+        var (reply, calls, _) = await RunAgentTurnsAgainst(stream, limits, turns: 1);
+        return (reply, calls);
+    }
+
+    /// <summary>Runs several turns on one agent against the same canned stream; returns the last reply and each request's payload.</summary>
+    private async Task<(AgentModelReply Reply, int Calls, List<string> Payloads)> RunAgentTurnsAgainst(string stream, AgentTurnLimits limits, int turns)
+    {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var upstream = new InferenceFixture(HttpStatusCode.OK, stream, "text/event-stream");
         using var openRouter = new HttpClient(upstream);
@@ -507,13 +514,19 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
         await gateway.StartAsync(timeout.Token);
         var desktop = new OpenRouterChatService();
         desktop.SetManagedEndpoint(new Uri(new Uri(gateway.Urls.Single()), "v1").AbsoluteUri, LocalToken);
-        var agent = new CloudAgentModel(desktop, OpenRouterChatService.AxiomManagedModelId, "Agent.")
+        var agent = new CloudAgentModel(desktop, OpenRouterChatService.AxiomManagedModelId, "Agent.", thinkingEnabled: true)
         {
             Delay = (_, _) => Task.CompletedTask,
             Limits = limits,
         };
-        AgentModelReply reply = await agent.NextAsync("Build a wind tunnel simulator", Array.Empty<AgentExchange>(), timeout.Token);
-        return (reply, upstream.Calls);
+        var payloads = new List<string>();
+        AgentModelReply reply = null!;
+        for (int i = 0; i < turns; i++)
+        {
+            reply = await agent.NextAsync("Build a wind tunnel simulator", Array.Empty<AgentExchange>(), timeout.Token);
+            payloads.Add(upstream.Payload ?? string.Empty);
+        }
+        return (reply, upstream.Calls, payloads);
     }
 
     [Fact]
@@ -539,6 +552,22 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
         Assert.Null(reply.Call);
         Assert.Contains("Do not plan again", reply.ProtocolError);
         Assert.True(reply.ProtocolError!.Length < CloudAgentModel.OverthinkPlanChars + 1_000);
+    }
+
+    [Fact]
+    public async Task AfterAStepThatOnlyPlannedTheNextRequestGoesWithThinkingOff()
+    {
+        // Owner run, 2026-12-17: told "do not plan again" with thinking still on, the model planned
+        // the same app from scratch twice more. The follow-up turn must leave it nothing to do but act.
+        var (_, _, payloads) = await RunAgentTurnsAgainst(ReasoningOnlyStream(6, 600),
+            new AgentTurnLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)), turns: 2);
+
+        using var first = JsonDocument.Parse(payloads[0]);
+        using var second = JsonDocument.Parse(payloads[1]);
+        Assert.True(first.RootElement.GetProperty("reasoning").TryGetProperty("enabled", out var on) ? on.GetBoolean() : true);
+        Assert.False(second.RootElement.TryGetProperty("reasoning", out var off) && off.TryGetProperty("enabled", out var flag) && flag.GetBoolean());
+        Assert.NotEqual(first.RootElement.GetProperty("reasoning").GetRawText(),
+            second.RootElement.TryGetProperty("reasoning", out var r2) ? r2.GetRawText() : "none");
     }
 
     [Fact]

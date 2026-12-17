@@ -93,8 +93,9 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
 
 - **A Workplace task that only planned now gets started.** Some models spent a whole step thinking (one spent
   7.5 minutes designing an app), ran out of room before taking any action, and then started the same plan again.
-  Each step now has a thinking budget set by the effort level. Past it, the model gets its plan back and is told to
-  take the first step.
+  Each step now has a thinking budget set by the effort level. Past it, the model gets its plan back and its next
+  step runs with thinking switched off, so it acts instead of planning again. Thinking comes back on once it has
+  taken a step.
 - **Chats follow the reply as it is written.** Both chats keep the newest text in view while the model writes.
   Scroll up to read and it stops; scroll back to the bottom, or send a message, and it follows again.
 - The "Working" timer in Workplace no longer keeps counting after an @ComputerUse run ends.

@@ -340,6 +340,7 @@ namespace Malx_AI.Agent
                 {
                     // Not a slow server: the model planned and never acted. Its plan so far is handed
                     // back so the next turn starts from it instead of thinking it all through again.
+                    _actWithoutThinking = true;
                     if (++_consecutiveOverthinks >= MaxConsecutiveOverthinks)
                     {
                         _consecutiveOverthinks = 0;
@@ -386,6 +387,7 @@ namespace Malx_AI.Agent
                 if (_lastTurnReasoningOnly is { Length: > 0 } reasoningOnly)
                 {
                     _lastTurnReasoningOnly = null;
+                    _actWithoutThinking = true;
                     if (++_consecutiveOverthinks >= MaxConsecutiveOverthinks)
                     {
                         _consecutiveOverthinks = 0;
@@ -413,6 +415,8 @@ namespace Malx_AI.Agent
             }
 
             _consecutiveOverthinks = 0;
+            if (response.ToolCalls?.Count > 0)
+                _actWithoutThinking = false;
             OpenRouterToolCall? toolCall = response.ToolCalls?.FirstOrDefault();
             if (toolCall == null)
             {
@@ -472,6 +476,18 @@ namespace Malx_AI.Agent
         private const int MaxConsecutiveOverthinks = 3;
         private int _consecutiveOverthinks;
         private string? _lastTurnReasoningOnly;
+
+        /// <summary>
+        /// Set after a step planned without acting. Telling the model "stop planning" is not enough:
+        /// with thinking still on, it planned the same app again from scratch, three times in a row
+        /// (owner run, 2026-12-17). The next request therefore goes with thinking switched off, which
+        /// leaves the model nothing to do but answer or call a tool; it switches back on after a tool
+        /// call. Models whose thinking cannot be switched off still meet the thinking budget.
+        /// </summary>
+        private bool _actWithoutThinking;
+
+        /// <summary>Whether this request asks the model to think first.</summary>
+        internal bool ThinkingForNextTurn => _thinkingEnabled && !_actWithoutThinking;
 
         /// <summary>How much of a stopped turn's plan is handed back to the model.</summary>
         internal const int OverthinkPlanChars = 2_500;
@@ -537,7 +553,7 @@ namespace Malx_AI.Agent
                     OpenRouterChatResponse response = await _service.SendConversationStreamAsync(
                         _messages,
                         _systemPrompt,
-                        thinkingEnabled: _thinkingEnabled,
+                        thinkingEnabled: ThinkingForNextTurn,
                         modelId: _modelId,
                         tools: AgentToolSchemas.All(),
                         onToken: OnText == null ? null : chunk => OnText(chunk),
