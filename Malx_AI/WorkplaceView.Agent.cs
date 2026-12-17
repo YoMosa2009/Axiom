@@ -1062,7 +1062,7 @@ namespace Malx_AI
             if (!turnPolicy.AnswerOnly && EffortPolicy.Current != EffortLevel.Light
                 && !string.Equals(AgentSettings.Read("agent_autonomy"), "off", StringComparison.OrdinalIgnoreCase))
             {
-                AgentAutonomy autonomy = AgentAutonomy.For(tier, metered: onManagedSubscription);
+                AgentAutonomy autonomy = AgentAutonomy.For(tier, metered: onManagedSubscription, EffortPolicy.Current);
                 // Waiting helps a busy server. A model running on this PC fails the same way again.
                 if (!_isCloudModeEnabled)
                     autonomy = autonomy with { ModelRetries = 0 };

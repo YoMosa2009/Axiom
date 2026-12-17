@@ -97,7 +97,7 @@ namespace Malx_AI
             }
             else if (context.IsArtifactCanvasRequest)
             {
-                checks.Add("The artifact is one self-contained offline-renderable source with no CDN, remote asset, or package dependency.");
+                checks.Add("The artifact is one self-contained offline-renderable source with no CDN, remote asset, or package dependency (three.js at its usual CDN URLs is the exception: Axiom bundles it).");
                 checks.Add($"The artifact is legible and responsive inside the {context.CanvasViewportWidth}x{context.CanvasViewportHeight} Project Canvas viewport.");
             }
 

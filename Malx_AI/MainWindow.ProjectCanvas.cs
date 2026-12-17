@@ -145,6 +145,8 @@ namespace Malx_AI
             return """
 [PROJECT CANVAS MODE]
 This turn asks for a visual or document deliverable that Axiom shows in Project Canvas. Produce a concrete renderable artifact, not only an explanation. Return the complete artifact source in the final answer so Axiom can route it to Project Canvas. Prefer one self-contained HTML document with inline CSS and JavaScript for interactive, animated, calculated, or stateful work; standalone SVG is suitable for static vector work; Markdown is suitable for a formatted document. Do not use external URLs, CDNs, fonts, scripts, stylesheets, images, or libraries because the canvas is offline. Make the artifact responsive to its container and avoid fixed viewport or page widths. Before the artifact, write one or two short, natural sentences to the user saying what you made; Axiom shows them in the chat while the artifact opens in Project Canvas, so do not describe it at length or repeat it. Calculator, Python, and Java sandbox tools are optional accuracy aids: use them only when they materially help with math, data, validation, or code execution. Do not claim a tool was used unless its result is present. Skip extended step-by-step deliberation before answering: do not silently draft or rewrite the artifact in a hidden reasoning pass first. Go straight to writing the complete artifact as your visible answer.
+""" + "\n" + ArtifactLibraries.PromptNote + """
+
 [/PROJECT CANVAS MODE]
 """ + (string.IsNullOrEmpty(canvasContext) ? string.Empty : "\n" + canvasContext);
         }
@@ -732,6 +734,8 @@ This turn asks for a visual or document deliverable that Axiom shows in Project 
                 return;
 
             ArtifactRenderInfo rendered = _normalProjectCanvasArtifact;
+            // three.js pages get an import map when they need one; the files come from Axiom's bundled copy.
+            html = ArtifactLibraries.PrepareHtml(html);
             bool probe = IsCheckableArtifact(rendered);
             if (probe)
                 html = ArtifactPreflight.InjectProbe(html);

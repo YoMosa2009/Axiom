@@ -81,6 +81,9 @@ namespace Malx_AI.Agent
         /// <summary>When and how the run's history is compacted while it works. Null: never during the run.</summary>
         public AgentCompactionPolicy? Compaction { get; init; }
 
+        /// <summary>Change-and-check cycles on one file before the run is told to stop tuning it (AgentChurn); 0 is off.</summary>
+        public int ChurnThreshold { get; init; }
+
         /// <summary>Adds the effort-level quality steps to a turn's policy.</summary>
         public AgentTurnPolicy WithEffort(EffortLevel effort, AgentTier tier)
         {
@@ -96,6 +99,7 @@ namespace Malx_AI.Agent
                 },
                 // Small models loop on extra rules; the check is for models that can act on it.
                 RequireCheckedFinish = effort >= EffortLevel.ExtraHigh && tier == AgentTier.Full,
+                ChurnThreshold = AgentChurn.ThresholdFor(effort),
             };
         }
 
@@ -155,10 +159,40 @@ namespace Malx_AI.Agent
             + "everything else first and end your reply with a line that starts \"" + NeedsUserMarker + "\" followed by the one question.\n"
             + "[/WORK TO COMPLETION]";
 
-        /// <summary>Small models loop, so they get a little rope; capable ones get a lot.</summary>
-        public static AgentAutonomy For(AgentTier tier, bool metered) => tier == AgentTier.Full
-            ? new AgentAutonomy(MaxContinues: 25, BudgetExtensions: metered ? 1 : 3, Recoveries: 2, ModelRetries: 3)
-            : new AgentAutonomy(MaxContinues: 3, BudgetExtensions: 1, Recoveries: 1, ModelRetries: 2);
+        /// <summary>
+        /// Small models loop, so they get a little rope; capable ones get more, scaled by effort.
+        /// Extra budgets used to be 3 at every effort: a Medium run on 2026-12-16 went to 143
+        /// steps (36 x 4) and almost two hours on Hybrid for one page.
+        /// </summary>
+        public static AgentAutonomy For(AgentTier tier, bool metered, EffortLevel effort = EffortLevel.ExtraHigh)
+        {
+            if (tier != AgentTier.Full)
+                return new AgentAutonomy(MaxContinues: 3, BudgetExtensions: effort == EffortLevel.Light ? 0 : 1, Recoveries: 1, ModelRetries: 2)
+                {
+                    MaxDuration = DurationFor(effort)
+                };
+            int extensions = effort switch
+            {
+                EffortLevel.Light => 0,
+                EffortLevel.Medium => 1,
+                EffortLevel.High => 2,
+                _ => 3
+            };
+            return new AgentAutonomy(MaxContinues: 25, BudgetExtensions: metered ? Math.Min(1, extensions) : extensions, Recoveries: 2, ModelRetries: 3)
+            {
+                MaxDuration = DurationFor(effort)
+            };
+        }
+
+        /// <summary>After this long no extra budget or send-back starts; the run finishes what it is doing.</summary>
+        public static TimeSpan DurationFor(EffortLevel effort) => effort switch
+        {
+            EffortLevel.Light => TimeSpan.FromMinutes(15),
+            EffortLevel.Medium => TimeSpan.FromMinutes(40),
+            EffortLevel.High => TimeSpan.FromMinutes(90),
+            EffortLevel.ExtraHigh => TimeSpan.FromHours(3),
+            _ => TimeSpan.FromHours(4)
+        };
 
         private static readonly Regex AsksToContinueRegex = new(
             @"\b(?:(?:shall|should|may|can)\s+i\s+(?:continue|proceed|go\s+ahead|carry\s+on|start|move\s+on)"

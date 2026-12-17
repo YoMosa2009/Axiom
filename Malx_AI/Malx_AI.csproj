@@ -107,6 +107,16 @@
     </Content>
   </ItemGroup>
 
+  <!-- three.js (MIT, Assets\vendor\three\LICENSE) for 3D artifacts in the offline Project Canvas:
+       WebView2OfflinePolicy answers CDN three.js URLs from these files. -->
+  <ItemGroup>
+    <None Remove="Assets\vendor\**" />
+    <Content Include="Assets\vendor\**">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+
   <!-- Never ship developer/user runtime data with published packages. -->
   <PropertyGroup>
     <DefaultItemExcludes>$(DefaultItemExcludes);ChatHistory\**;**/axiom_data.db*;**/mcp_connector_state*;**/*_client_secret.txt;**/*_client_id.txt;**/google_oauth*;**/todoist_client*;**/github_oauth*;**/workplace_session.json;**/chat_*.json;**/chats_index.json*;**/*_advanced_state.json*;**/chat_workspace_state.json*;**/smart_compaction_settings.json*;**/WebView2\**</DefaultItemExcludes>

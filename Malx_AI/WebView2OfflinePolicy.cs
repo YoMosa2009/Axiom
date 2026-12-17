@@ -9,13 +9,18 @@ namespace Malx_AI
 {
     internal static class WebView2OfflinePolicy
     {
+        // __AXIOM_HOSTS__ is replaced with the hosts this view may fetch from: its own virtual
+        // hosts and the CDN hosts whose three.js files are answered locally. The
+        // WebResourceRequested handler below is the real gate; this only fails fast.
         private const string NetworkGuardScript = """
             (() => {
+                const allowedHosts = __AXIOM_HOSTS__;
                 const offlineError = () => new TypeError('Network access is disabled in Axiom artifact views.');
                 const isLocalUrl = value => {
                     try {
                         const url = new URL(String(value), document.baseURI);
-                        return url.protocol === 'data:' || url.protocol === 'blob:' || url.protocol === 'about:';
+                        return url.protocol === 'data:' || url.protocol === 'blob:' || url.protocol === 'about:'
+                            || ((url.protocol === 'https:' || url.protocol === 'http:') && allowedHosts.includes(url.hostname.toLowerCase()));
                     } catch {
                         return false;
                     }
@@ -46,6 +51,23 @@ namespace Malx_AI
                     navigator.sendBeacon = () => false;
             })();
             """;
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]?> VendorCache = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The bundled file's bytes, or null when it is not shipped. Cached: a scene loads the same files on every render.</summary>
+        private static byte[]? ReadVendorFile(string relativePath) => VendorCache.GetOrAdd(relativePath, path =>
+        {
+            try
+            {
+                string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "Assets", "vendor", "three"));
+                string full = Path.GetFullPath(Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar)));
+                if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(full))
+                    return null;
+                return File.ReadAllBytes(full);
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+        });
 
         public static async Task ConfigureAsync(CoreWebView2 coreWebView, params string[] allowedVirtualHosts)
         {
@@ -93,6 +115,18 @@ namespace Malx_AI
                 if (OfflineUriPolicy.IsAllowedResource(args.Request.Uri, allowedHosts))
                     return;
 
+                // three.js from a CDN: answered from the bundled copy, never the network.
+                if (ArtifactLibraries.ResolveVendorPath(args.Request.Uri) is string vendorPath
+                    && ReadVendorFile(vendorPath) is byte[] vendorBytes)
+                {
+                    args.Response = coreWebView.Environment.CreateWebResourceResponse(
+                        new MemoryStream(vendorBytes, writable: false),
+                        200,
+                        "OK",
+                        $"Content-Type: {ArtifactLibraries.ContentTypeFor(vendorPath)}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: max-age=86400");
+                    return;
+                }
+
                 args.Response = coreWebView.Environment.CreateWebResourceResponse(
                     Stream.Null,
                     403,
@@ -100,7 +134,9 @@ namespace Malx_AI
                     "Content-Type: text/plain\r\nCache-Control: no-store");
             };
 
-            await coreWebView.AddScriptToExecuteOnDocumentCreatedAsync(NetworkGuardScript);
+            string hostsJson = System.Text.Json.JsonSerializer.Serialize(
+                allowedHosts.Concat(ArtifactLibraries.VendorHosts).Select(host => host.ToLowerInvariant()).Distinct().ToArray());
+            await coreWebView.AddScriptToExecuteOnDocumentCreatedAsync(NetworkGuardScript.Replace("__AXIOM_HOSTS__", hostsJson));
         }
     }
 }

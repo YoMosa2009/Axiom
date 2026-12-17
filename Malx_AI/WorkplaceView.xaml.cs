@@ -2745,6 +2745,11 @@ namespace Malx_AI
         private bool _isCanvasPreviewMode;
         private bool _suppressCanvasNativePreviewForOverlay;
         private const string CanvasArtifactVirtualHostName = "canvas.local";
+        /// <summary>Mapped to the folder of an HTML file opened from disk, so its scripts, textures and models load.</summary>
+        private const string CanvasProjectVirtualHostName = "project.canvas.local";
+        /// <summary>The HTML file from disk the canvas shows (its folder and content), or null.</summary>
+        private (string Folder, string Content)? _canvasDiskHtml;
+        private string? _canvasProjectMappedFolder;
         private static readonly string CanvasArtifactVirtualRoot = Path.Combine(Path.GetTempPath(), "Axiom", "Canvas");
         private bool _canvasArtifactWebViewReady;
         private string _canvasArtifactNavSource = string.Empty;
@@ -17976,7 +17981,7 @@ namespace Malx_AI
                     CanvasArtifactVirtualHostName,
                     CanvasArtifactVirtualRoot,
                     CoreWebView2HostResourceAccessKind.Allow);
-                await WebView2OfflinePolicy.ConfigureAsync(webView.CoreWebView2, CanvasArtifactVirtualHostName);
+                await WebView2OfflinePolicy.ConfigureAsync(webView.CoreWebView2, CanvasArtifactVirtualHostName, CanvasProjectVirtualHostName);
 
                 // Solid backdrop matching the canvas pane (NotebookBackgroundBrush #171615).
                 // A fully transparent default background renders as a black void on some GPU
@@ -18353,6 +18358,31 @@ namespace Malx_AI
             _canvasArtifactNavSource = html;
             _canvasArtifactNavRetried = false;
             _canvasArtifactNavOk = false;
+
+            // A page opened from disk gets its folder behind a base URL, so files beside it
+            // (a local three.min.js, textures, models) load; three.js from a CDN is answered
+            // from Axiom's bundled copy either way.
+            string? baseHref = null;
+            if (_canvasDiskHtml is { } disk && string.Equals(disk.Content, html, StringComparison.Ordinal) && Directory.Exists(disk.Folder))
+            {
+                try
+                {
+                    if (!string.Equals(_canvasProjectMappedFolder, disk.Folder, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (_canvasProjectMappedFolder != null)
+                            webView.CoreWebView2.ClearVirtualHostNameToFolderMapping(CanvasProjectVirtualHostName);
+                        webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
+                            CanvasProjectVirtualHostName, disk.Folder, Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.Allow);
+                        _canvasProjectMappedFolder = disk.Folder;
+                    }
+                    baseHref = $"https://{CanvasProjectVirtualHostName}/";
+                }
+                catch (Exception ex)
+                {
+                    _ = BackendLogService.LogErrorAsync("Workplace.CanvasProjectFolder", ex);
+                }
+            }
+            html = ArtifactLibraries.PrepareHtml(html, baseHref);
 
             try
             {

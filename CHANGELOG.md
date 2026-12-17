@@ -42,6 +42,12 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
 
 ### Changed
 
+- **Small tasks finish sooner in Workplace.** Extra step budgets and run time now follow the effort level: Medium
+  gets one extra budget, not three. An agent that keeps re-tuning the same file after it works is asked to wrap
+  up, then stopped with a summary. It also reads and edits files with Axiom's built-in tools instead of slow
+  PowerShell commands.
+- **3D in Project Canvas.** three.js is built into Axiom, so 3D scenes made in Chat or Workplace render in Project
+  Canvas offline. An HTML page opened from disk also loads the scripts, textures and models stored next to it.
 - **A cleaner, more Axiom-looking app.** Confirmations and errors now open in Axiom's own dialog instead of the grey
   Windows box. Headings use Axiom's own typeface, the title bar names the chat you have open, the empty chat says
   what you can do, and list rows highlight the same way everywhere.

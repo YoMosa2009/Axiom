@@ -262,6 +262,10 @@ namespace Malx_AI
 
             ExitCanvasDiffView();
             _canvasArtifact = CanvasFileArtifact.ToArtifact(loadedFile);
+            string loadedExtension = Path.GetExtension(diskPath).ToLowerInvariant();
+            _canvasDiskHtml = File.Exists(diskPath) && loadedExtension is ".html" or ".htm"
+                ? (Path.GetDirectoryName(Path.GetFullPath(diskPath))!, _canvasArtifact.RenderSource ?? loadedFile.Content)
+                : null;
             ProjectCanvasEditor.Text = loadedFile.Content;
             SetCanvasHighlighting(DetectLanguage(loadedFile.Content));
             _isCanvasPreviewMode = true;

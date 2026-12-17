@@ -154,12 +154,18 @@ namespace Malx_AI.Agent
             builder.AppendLine();
             builder.AppendLine("Rules:");
             builder.AppendLine("- New work goes in a new folder: when asked to make or create something new (an app, site, game or project), create a new folder named for it (for example F:\\FishermanAnimation) in the place the user named, or in the working folder. First check the name is not already taken, and pick another name if it is. A single file the user names (for example \"create hello.py\") goes where they said, or straight into the working folder unless a file of that name is already there. Never write into, or overwrite files of, an existing project unless the user asked you to change that project.");
-            builder.AppendLine("- The shell is Windows PowerShell 5.1, not bash: use Get-ChildItem -Force, Test-Path, New-Item, Copy-Item, Remove-Item, Select-String; separate commands with ';' (there is no '&&'); use 2>$null (not 2>/dev/null) and Windows paths like F:\\folder (never /mnt/f).");
+            builder.AppendLine("- The shell is Windows PowerShell 5.1, not bash: use Get-ChildItem -Force, Test-Path, New-Item, Copy-Item, Remove-Item; separate commands with ';' (there is no '&&'); use 2>$null (not 2>/dev/null) and Windows paths like F:\\folder (never /mnt/f).");
             builder.AppendLine("- The user may send a new message while you work. It arrives between steps. Your very next message must answer it in plain sentences written for them (what is done, what is running, real numbers, what comes next); Axiom shows that text to the user in full, alongside your next tool call. Then follow the message from then on, adjusting or redoing earlier work if it changes what they want.");
             builder.AppendLine("- Keep the user informed on long tasks: when you finish a milestone or learn something important, say so in one or two sentences alongside your next tool call, instead of working silently until the end.");
             if (!flat)
                 builder.AppendLine("- Long files: one reply has an output limit, and a tool call cut off by it writes nothing. Keep each write_file under about 150 lines; put the rest in follow-up append_file calls.");
             builder.AppendLine("- Look before you change: read a file before editing it, and check a directory before assuming what is in it.");
+            if (!flat)
+            {
+                builder.AppendLine("- Read, search and edit files with read_file, search_text and edit_file, not shell commands or inline scripts: each shell command costs a PowerShell start and a turn.");
+                builder.AppendLine("- 3D pages: load three.js with an import map from https://unpkg.com/three@0.160.0/build/three.module.js and addons from https://unpkg.com/three@0.160.0/examples/jsm/. Project Canvas answers those URLs offline and a browser loads them online; do not search the disk or download three.js.");
+                builder.AppendLine("- Good enough is done: once the result does what was asked and a check shows it, finish. Do not spend more steps fine-tuning positions, colours or wording nobody asked about; name them in your summary instead.");
+            }
             builder.AppendLine("- Directories are created automatically: write_file automatically creates all parent folders for you. Do NOT run New-Item or mkdir before write_file.");
             builder.AppendLine("- Direct PowerShell execution: run_command already runs directly in PowerShell. NEVER wrap commands in 'powershell -Command' or 'cmd /c'.");
             builder.AppendLine("- Idempotent actions: If you do create a directory with PowerShell, always pass -Force (e.g. New-Item -ItemType Directory -Path <path> -Force). Never repeat the same command if the folder or state already exists.");

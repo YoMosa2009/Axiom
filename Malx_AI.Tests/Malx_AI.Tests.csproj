@@ -97,6 +97,7 @@
     <Compile Include="..\Malx_AI\AttachmentReferenceResolver.cs" Link="Production\AttachmentReferenceResolver.cs" />
     <Compile Include="..\Malx_AI\OllamaStreamChunkConverter.cs" Link="Production\OllamaStreamChunkConverter.cs" />
     <Compile Include="..\Malx_AI\SkillCanvasDirective.cs" Link="Production\SkillCanvasDirective.cs" />
+    <Compile Include="..\Malx_AI\ArtifactLibraries.cs" Link="Production\ArtifactLibraries.cs" />
     <Compile Include="..\Malx_AI\SkillArtifactComposer.cs" Link="Production\SkillArtifactComposer.cs" />
     <Compile Include="..\Malx_AI\SmallModelCanvasPlanner.cs" Link="Production\SmallModelCanvasPlanner.cs" />
     <Compile Include="..\Malx_AI\LocalModelFitAdvisor.cs" Link="Production\LocalModelFitAdvisor.cs" />
@@ -134,6 +135,7 @@
     <Compile Include="..\Malx_AI\Agent\ProjectChecks.cs" Link="Production\Agent\ProjectChecks.cs" />
     <Compile Include="..\Malx_AI\Agent\RepoMap.cs" Link="Production\Agent\RepoMap.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentMemory.cs" Link="Production\Agent\AgentMemory.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentChurn.cs" Link="Production\Agent\AgentChurn.cs" />
     <Compile Include="..\Malx_AI\ModelSettingsRegistry.cs" Link="Production\ModelSettingsRegistry.cs" />
     <Compile Include="..\Malx_AI\ConversationEvidence.cs" Link="Production\ConversationEvidence.cs" />
     <Compile Include="..\Malx_AI\Agent\WorkplaceTaskTrackerFileService.cs" Link="Production\Agent\WorkplaceTaskTrackerFileService.cs" />

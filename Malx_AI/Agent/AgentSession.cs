@@ -282,6 +282,8 @@ namespace Malx_AI.Agent
             bool planUpdatedThisRun = false;
             bool planGateUsed = false;
             var compactor = policy.Compaction == null ? null : new AgentRunCompactor(policy.Compaction);
+            var churn = new AgentChurn(policy.AnswerOnly ? 0 : policy.ChurnThreshold);
+            bool shellReadTipShown = false;
 
             AgentAutonomy? autonomy = policy.AnswerOnly ? null : policy.Autonomy;
             var runClock = System.Diagnostics.Stopwatch.StartNew();
@@ -519,6 +521,13 @@ namespace Malx_AI.Agent
                 for (int step = 0; ; step++, currentStep = step)
                 {
                     token.ThrowIfCancellationRequested();
+                    // Tuning the same file over and over is not going round in circles in a way
+                    // another approach fixes: the work is done, so the run closes with its summary.
+                    if (churn.StopReason != null)
+                    {
+                        wrapUpReason = churn.StopReason;
+                        break;
+                    }
                     if (wrapUpReason != null && !TryRecover(wrapUpReason))
                         break;
                     if (step >= stepLimit)
@@ -530,7 +539,8 @@ namespace Malx_AI.Agent
                         extensions++;
                         advancesAtLastExtension = advances;
                         stepLimit += _maxSteps;
-                        SendBack("Carrying on", $"The step budget was extended by {_maxSteps}. Continue the task from where it is.");
+                        SendBack("Carrying on", $"The step budget was extended by {_maxSteps}. Use it only for what the request still needs: "
+                            + "a missing part or something broken. If the request is already met, do not polish it further: give your final summary now.");
                     }
                     DeliverUserMessages();
                     DeliverBackgroundWakeups();
@@ -1122,6 +1132,44 @@ namespace Malx_AI.Agent
                     }
 
                     string observation = result.ToObservation(policy.ObservationChars);
+                    if (result.Succeeded)
+                    {
+                        string? churnNote = null;
+                        if (call.Tool.Equals(AgentToolNames.WriteFile, StringComparison.OrdinalIgnoreCase)
+                            || call.Tool.Equals(AgentToolNames.EditFile, StringComparison.OrdinalIgnoreCase))
+                        {
+                            churnNote = churn.NoteChange(call.Arg("path"));
+                        }
+                        else if (call.Tool.Equals(AgentToolNames.RunCommand, StringComparison.OrdinalIgnoreCase))
+                        {
+                            string command = call.Arg("command");
+                            IReadOnlyList<string> written = AgentChurn.FilesWrittenByCommand(command);
+                            foreach (string file in written)
+                                churnNote ??= churn.NoteChange(file);
+                            if (written.Count == 0 && AgentChurn.IsFileReadingCommand(command))
+                            {
+                                // Each shell command costs a PowerShell start and a model turn.
+                                if (!shellReadTipShown)
+                                {
+                                    shellReadTipShown = true;
+                                    observation += "\n[TIP: read_file, search_text and list_directory read and search files without starting PowerShell, "
+                                        + "and edit_file changes a few lines in place. Use them instead of Select-String, Get-Content or inline scripts.]";
+                                }
+                            }
+                            else if (written.Count == 0)
+                            {
+                                churn.NoteCheck();
+                            }
+                        }
+                        else if (call.Tool.Equals(AgentToolNames.TakeScreenshot, StringComparison.OrdinalIgnoreCase)
+                            || call.Tool.Equals(AgentToolNames.BrowserControl, StringComparison.OrdinalIgnoreCase)
+                            || call.Tool.Equals(AgentToolNames.CheckBackgroundTask, StringComparison.OrdinalIgnoreCase))
+                        {
+                            churn.NoteCheck();
+                        }
+                        if (churnNote != null)
+                            observation += churnNote;
+                    }
                     if (consecutiveIdenticalCalls == 1)
                     {
                         observation += "\n[WARNING: You executed the identical tool call with the identical arguments twice in a row. Do not repeat this action again. If the desired folder or state already exists, proceed immediately to writing files using write_file.]";

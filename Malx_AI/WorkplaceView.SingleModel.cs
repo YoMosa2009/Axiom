@@ -130,6 +130,7 @@ namespace Malx_AI
                 "Never expose hidden reasoning, scratch work, tool protocol text, or a plan unless the user explicitly asks for a plan. " +
                 "For code, return complete executable source. For ordinary questions, answer directly. " +
                 "The Project Canvas is offline, so HTML/SVG artifacts must be self-contained with inline CSS/JavaScript and no external URLs, CDNs, fonts, images, or libraries. " +
+                "The one exception: " + ArtifactLibraries.PromptNote + " " +
                 "Use attached documents, retrieved project knowledge, calculator results, web evidence, and connected-workspace context as authoritative only for what they actually contain." +
                 AgenticPauseRule;
 
