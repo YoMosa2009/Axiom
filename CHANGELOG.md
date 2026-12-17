@@ -36,6 +36,8 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
 - **No more Setup panel in Workplace.** Workplace always works as the agent, so the Computer Agent on/off switch is
   gone. Choose the model from the list at the top (including a local model file), and the folder, approval and
   attachments from the + menu.
+- **Easier to read.** Messages and answers use a larger text size in both chats (Workplace 14, Chat 15.5), and
+  your message bubbles have a little more room around the text.
 - **A narrower conversation.** Workplace's conversation (700 px) and the chat boxes are capped at a comfortable reading width,
   so your messages and the model's answers no longer sit far apart on wide windows.
 - **Talk to @ComputerUse.** Turn on the mic in the Computer Use panel and speak while it works: give updates,

@@ -1532,7 +1532,7 @@
                                                         </DataTemplate>
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
-                                                <TextBox x:Name="BubbleText" Text="{Binding DisplayFormattedContent, Mode=OneWay}" TextWrapping="Wrap" FontSize="14.5" FontFamily="{DynamicResource AppUiFont}"
+                                                <TextBox x:Name="BubbleText" Text="{Binding DisplayFormattedContent, Mode=OneWay}" TextWrapping="Wrap" FontSize="15.5" FontFamily="{DynamicResource AppUiFont}"
                                                          ContextMenuOpening="ReplyText_ContextMenuOpening"
                                                          Foreground="{DynamicResource NotebookTextBrush}" Background="Transparent" BorderThickness="0" Padding="0"
                                                          IsReadOnly="True" IsReadOnlyCaretVisible="False" Cursor="Arrow"
@@ -1590,7 +1590,7 @@
                                             <DataTrigger Binding="{Binding Role}" Value="user">
                                                 <Setter TargetName="BubbleBorder" Property="HorizontalAlignment" Value="Right"/>
                                                 <Setter TargetName="BubbleBorder" Property="Margin" Value="80,4,8,4"/>
-                                                <Setter TargetName="BubbleBorder" Property="Padding" Value="13,7"/>
+                                                <Setter TargetName="BubbleBorder" Property="Padding" Value="16,10"/>
                                                 <Setter TargetName="BubbleBorder" Property="CornerRadius" Value="12"/>
                                                 <Setter TargetName="BubbleBorder" Property="Background" Value="{DynamicResource NotebookSurfaceBrush}"/>
                                                 <Setter TargetName="BubbleBorder" Property="BorderBrush" Value="{DynamicResource NotebookBorderBrush}"/>

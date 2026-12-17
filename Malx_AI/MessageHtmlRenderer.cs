@@ -127,7 +127,7 @@ body {
     color: #EDE8E3;
     background: #171615;
     font-family: 'Anthropic Sans Text', 'Geist', 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
-    font-size: 14.5px;
+    font-size: 15.5px;
     font-weight: 400;
     line-height: 1.62;
     overflow-wrap: anywhere;
@@ -184,7 +184,7 @@ pre {
     padding: 12px 14px;
     margin: 4px 0 12px 0;
     font-family: 'Cascadia Code', 'Cascadia Mono', Consolas, monospace;
-    font-size: 12.5px;
+    font-size: 13.5px;
     line-height: 1.55;
     overflow-x: auto;
 }

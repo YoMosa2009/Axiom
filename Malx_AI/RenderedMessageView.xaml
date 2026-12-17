@@ -15,7 +15,7 @@
                    VerticalAlignment="Top"
                    Foreground="{DynamicResource NotebookTextBrush}"
                    FontFamily="{DynamicResource AppUiFont}"
-                   FontSize="14.5"/>
+                   FontSize="15.5"/>
         <Image x:Name="RenderedImage"
                Visibility="Collapsed"
                HorizontalAlignment="Left"

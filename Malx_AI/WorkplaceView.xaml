@@ -1285,7 +1285,7 @@
                                          (the document viewer below always filled the full width, leaving an empty box). -->
                                     <TextBox x:Name="UserMessageText" Text="{Binding Content, Mode=OneWay}" Visibility="Collapsed"
                                              TextWrapping="Wrap" IsReadOnly="True" IsReadOnlyCaretVisible="False" Cursor="Arrow"
-                                             Background="Transparent" BorderThickness="0" Padding="0" FontSize="12.5"
+                                             Background="Transparent" BorderThickness="0" Padding="0" FontSize="14"
                                              FontFamily="{DynamicResource AppUiFont}" Foreground="{DynamicResource NotebookTextBrush}"
                                              SelectionBrush="{DynamicResource PrimaryAccentBrush}" SelectionOpacity="0.3"
                                              HorizontalAlignment="Left" AutomationProperties.AutomationId="WorkplaceUserMessageText">
@@ -1302,7 +1302,7 @@
                                                               BorderThickness="0"
                                                               Padding="0"
                                                               Margin="0,2,0,0"
-                                                              FontSize="12.5"
+                                                              FontSize="14"
                                                               FontFamily="{DynamicResource AppUiFont}"
                                                               Foreground="{DynamicResource NotebookTextBrush}"
                                                               IsToolBarVisible="False"
@@ -1454,7 +1454,7 @@
                                     <Setter TargetName="CardShell" Property="MinWidth" Value="0"/>
                                     <Setter TargetName="CardShell" Property="MaxWidth" Value="640"/>
                                     <Setter TargetName="CardShell" Property="Margin" Value="80,4,8,4"/>
-                                    <Setter TargetName="CardShell" Property="Padding" Value="12,8"/>
+                                    <Setter TargetName="CardShell" Property="Padding" Value="15,10"/>
                                     <Setter TargetName="CardShell" Property="CornerRadius" Value="12"/>
                                     <Setter TargetName="CardShell" Property="Background" Value="{DynamicResource NotebookSurfaceBrush}"/>
                                     <Setter TargetName="CardShell" Property="BorderBrush" Value="{DynamicResource NotebookBorderBrush}"/>

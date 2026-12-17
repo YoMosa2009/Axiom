@@ -48,8 +48,8 @@ namespace Malx_AI
                 Background = Brushes.Transparent,
                 Foreground = TextBrush,
                 FontFamily = BodyFont,
-                FontSize = 12.5,
-                LineHeight = 20,
+                FontSize = 14,
+                LineHeight = 22.5,
                 PagePadding = new Thickness(0),
                 TextAlignment = TextAlignment.Left
             };
@@ -109,8 +109,8 @@ namespace Malx_AI
                 var paragraph = new Paragraph
                 {
                     Margin = new Thickness(0, 0, 0, 1),
-                    FontSize = 11.5,
-                    LineHeight = 17,
+                    FontSize = 12.5,
+                    LineHeight = 19,
                     Foreground = MutedBrush
                 };
                 char glyph = line[0];
@@ -154,10 +154,10 @@ namespace Malx_AI
             };
             foreach (string line in lines)
             {
-                var paragraph = new Paragraph { Margin = new Thickness(0, 0, 0, 1), FontSize = 12, LineHeight = 18 };
+                var paragraph = new Paragraph { Margin = new Thickness(0, 0, 0, 1), FontSize = 13, LineHeight = 20 };
                 if (line.StartsWith("Plan", StringComparison.Ordinal))
                 {
-                    paragraph.Inlines.Add(new Run(line) { FontWeight = FontWeights.SemiBold, Foreground = SubHeadingBrush, FontSize = 11.5 });
+                    paragraph.Inlines.Add(new Run(line) { FontWeight = FontWeights.SemiBold, Foreground = SubHeadingBrush, FontSize = 12.5 });
                 }
                 else if (line.StartsWith("✓", StringComparison.Ordinal))
                 {
@@ -184,7 +184,7 @@ namespace Malx_AI
             var paragraph = new Paragraph
             {
                 FontWeight = heading.Level == 1 ? FontWeights.Bold : FontWeights.SemiBold,
-                FontSize = heading.Level switch { 1 => 15.5, 2 => 13.5, _ => 12.5 },
+                FontSize = heading.Level switch { 1 => 17.5, 2 => 15.5, _ => 14 },
                 Foreground = heading.Level switch { 1 => HeadingGoldBrush, 2 => TextBrush, _ => SubHeadingBrush },
                 Margin = new Thickness(0, heading.Level <= 2 ? 10 : 8, 0, heading.Level <= 2 ? 5 : 4)
             };
@@ -205,8 +205,8 @@ namespace Malx_AI
             var paragraph = new Paragraph(new Run(code))
             {
                 FontFamily = CodeFont,
-                FontSize = 11,
-                LineHeight = 16,
+                FontSize = 12.5,
+                LineHeight = 18.5,
                 Margin = new Thickness(0),
                 Padding = new Thickness(12, 8, 12, 8),
                 Background = CodeBackgroundBrush,
@@ -349,7 +349,7 @@ namespace Malx_AI
                         target.Add(new Run(" " + code.Content + " ")
                         {
                             FontFamily = CodeFont,
-                            FontSize = 11,
+                            FontSize = 12.5,
                             Foreground = InlineCodeForegroundBrush,
                             Background = InlineCodeBackgroundBrush
                         });
