@@ -571,11 +571,34 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     }
 
     [Fact]
+    public async Task ATurnThatThinksPastItsTimeBudgetIsStoppedEvenWhenFewCharactersCameBack()
+    {
+        var (reply, _) = await RunAgentTurnAgainst(ReasoningOnlyStream(200, 20),
+            new AgentTurnLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)) { ThinkingTime = TimeSpan.FromTicks(1) });
+
+        Assert.Null(reply.Call);
+        Assert.Contains("Do not plan again", reply.ProtocolError);
+    }
+
+    [Fact]
+    public void WithToolsAttachedEveryProviderGetsMinutesBeforeTheFirstRealDelta()
+    {
+        // Owner run, 2026-12-17: OpenRouter steps writing a file were cut off at 45 s of keep-alives
+        // and resent six times in a row; the custom endpoint already had the longer allowance.
+        Assert.Equal(OpenRouterChatService.FirstContentTimeout(customTransport: true, hasTools: true),
+            OpenRouterChatService.FirstContentTimeout(customTransport: false, hasTools: true));
+        Assert.True(OpenRouterChatService.FirstContentTimeout(customTransport: false, hasTools: true) >= TimeSpan.FromMinutes(4));
+        Assert.True(OpenRouterChatService.FirstContentTimeout(customTransport: false, hasTools: false) <= TimeSpan.FromMinutes(1));
+    }
+
+    [Fact]
     public void ThinkingBudgetsGrowWithEffortAndUltraIsUnlimited()
     {
         Assert.True(AgentTurnLimits.For(EffortLevel.Light, true).ThinkingChars < AgentTurnLimits.For(EffortLevel.Medium, true).ThinkingChars);
         Assert.True(AgentTurnLimits.For(EffortLevel.Medium, true).ThinkingChars < AgentTurnLimits.For(EffortLevel.High, true).ThinkingChars);
         Assert.Equal(0, AgentTurnLimits.For(EffortLevel.Ultra, true).ThinkingChars);
+        Assert.True(AgentTurnLimits.For(EffortLevel.Medium, true).ThinkingTime < AgentTurnLimits.For(EffortLevel.High, true).ThinkingTime);
+        Assert.Equal(TimeSpan.Zero, AgentTurnLimits.For(EffortLevel.Ultra, true).ThinkingTime);
     }
 
     private sealed class InferenceFixture(HttpStatusCode status, string body, string mediaType) : HttpMessageHandler

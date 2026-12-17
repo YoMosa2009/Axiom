@@ -104,8 +104,21 @@ namespace Malx_AI
                 EffortLevel.ExtraHigh => 30_000,
                 _ => 0
             };
-            return new AgentTurnLimits(idle, total) { ThinkingChars = thinkingChars };
+            // The same budget in time, for slow servers: 12,000 characters took over three minutes
+            // on a self-hosted model, all of it before the first action of every task.
+            TimeSpan thinkingTime = effort switch
+            {
+                EffortLevel.Light => TimeSpan.FromSeconds(45),
+                EffortLevel.Medium => TimeSpan.FromSeconds(90),
+                EffortLevel.High => TimeSpan.FromMinutes(3),
+                EffortLevel.ExtraHigh => TimeSpan.FromMinutes(5),
+                _ => TimeSpan.Zero
+            };
+            return new AgentTurnLimits(idle, total) { ThinkingChars = thinkingChars, ThinkingTime = thinkingTime };
         }
+
+        /// <summary>How long a turn may stream reasoning before it must act; zero for no limit.</summary>
+        public TimeSpan ThinkingTime { get; init; }
 
         /// <summary>Characters of reasoning a turn may stream before it must act; 0 for no limit.</summary>
         public int ThinkingChars { get; init; }

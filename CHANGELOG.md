@@ -93,9 +93,12 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
 
 - **A Workplace task that only planned now gets started.** Some models spent a whole step thinking (one spent
   7.5 minutes designing an app), ran out of room before taking any action, and then started the same plan again.
-  Each step now has a thinking budget set by the effort level. Past it, the model gets its plan back and its next
-  step runs with thinking switched off, so it acts instead of planning again. Thinking comes back on once it has
-  taken a step.
+  Each step now has a thinking budget, in length and in time, set by the effort level (Medium: about 90 seconds).
+  Past it, the model gets its plan back and works the rest of that task with thinking switched off, so it acts
+  instead of planning again.
+- **Cloud steps that write files finish.** A cloud model composing a file sends only "still working" signals until
+  the file is ready. Axiom gave up after 45 seconds of that and sent the step again from the start, up to six times,
+  so the step never finished. With tools in use, cloud models now get the same few minutes the Hybrid server had.
 - **Chats follow the reply as it is written.** Both chats keep the newest text in view while the model writes.
   Scroll up to read and it stops; scroll back to the bottom, or send a message, and it follows again.
 - The "Working" timer in Workplace no longer keeps counting after an @ComputerUse run ends.

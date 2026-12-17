@@ -302,6 +302,7 @@ namespace Malx_AI.Agent
                     Interlocked.CompareExchange(ref _turnFirstOutputTicks, DateTime.UtcNow.Ticks, 0);
                 });
                 long reasoningChars = 0;
+                long reasoningStartTicks = 0;
                 bool overthought = false;
                 var planHead = new System.Text.StringBuilder();
                 using IDisposable reasoningFeed = ReasoningStream.Use(delta =>
@@ -313,10 +314,16 @@ namespace Malx_AI.Agent
                             planHead.Append(delta);
                     }
                     long total = Interlocked.Add(ref reasoningChars, delta.Length);
-                    if (Limits.ThinkingChars > 0 && total > Limits.ThinkingChars && !_composingToolCall && !overthought)
+                    long startedTicks = Interlocked.CompareExchange(ref reasoningStartTicks, DateTime.UtcNow.Ticks, 0);
+                    TimeSpan thought = startedTicks == 0 ? TimeSpan.Zero : DateTime.UtcNow - new DateTime(startedTicks, DateTimeKind.Utc);
+                    bool tooMuch = Limits.ThinkingChars > 0 && total > Limits.ThinkingChars;
+                    bool tooLong = Limits.ThinkingTime > TimeSpan.Zero && thought > Limits.ThinkingTime;
+                    if ((tooMuch || tooLong) && !_composingToolCall && !overthought)
                     {
                         overthought = true;
-                        stopReason = $"thought for {total:N0} characters without acting";
+                        stopReason = tooMuch
+                            ? $"thought for {total:N0} characters without acting"
+                            : $"thought for {thought.TotalSeconds:0} seconds without acting";
                         try { deadline.Cancel(); } catch (ObjectDisposedException) { }
                     }
                 });
@@ -415,8 +422,6 @@ namespace Malx_AI.Agent
             }
 
             _consecutiveOverthinks = 0;
-            if (response.ToolCalls?.Count > 0)
-                _actWithoutThinking = false;
             OpenRouterToolCall? toolCall = response.ToolCalls?.FirstOrDefault();
             if (toolCall == null)
             {
@@ -478,11 +483,12 @@ namespace Malx_AI.Agent
         private string? _lastTurnReasoningOnly;
 
         /// <summary>
-        /// Set after a step planned without acting. Telling the model "stop planning" is not enough:
-        /// with thinking still on, it planned the same app again from scratch, three times in a row
-        /// (owner run, 2026-12-17). The next request therefore goes with thinking switched off, which
-        /// leaves the model nothing to do but answer or call a tool; it switches back on after a tool
-        /// call. Models whose thinking cannot be switched off still meet the thinking budget.
+        /// Set once a step planned without acting, and kept for the rest of the run. Telling the model
+        /// "stop planning" is not enough: with thinking still on it planned the same app again from
+        /// scratch, three times in a row; switched back on after one action, it went straight back to
+        /// re-planning the whole design (owner runs, 2026-12-17). A model that overthinks this task
+        /// therefore works the rest of it with thinking off, which leaves it nothing to do but answer
+        /// or call a tool. Models whose thinking cannot be switched off still meet the thinking budget.
         /// </summary>
         private bool _actWithoutThinking;
 

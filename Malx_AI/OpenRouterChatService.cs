@@ -355,6 +355,19 @@ namespace Malx_AI
         // streaming a long deliverable stays well under this; only a runaway/zombie stream hits it.
         // Agent turns that write a whole file in one tool call run long on free tiers.
         private static readonly TimeSpan StreamTotalDurationLimit = TimeSpan.FromMinutes(10);
+
+        /// <summary>
+        /// How long a stream may carry only keep-alives before it counts as stalled. With tools
+        /// attached the first real delta can take minutes on any provider: some return a tool call
+        /// whole rather than streaming its arguments, and free tiers queue. OpenRouter used to get
+        /// 45 seconds here even with tools, so an agent step writing a file was cut off, resent and
+        /// queued again, six times in a row, and the step never finished (owner run, 2026-12-17).
+        /// The agent's own turn watchdog still bounds how long a step may stay silent.
+        /// </summary>
+        internal static TimeSpan FirstContentTimeout(bool customTransport, bool hasTools)
+            => hasTools
+                ? CustomEndpointToolCallFirstContentTimeout
+                : customTransport ? CustomEndpointStreamFirstContentTimeout : StreamFirstContentTimeout;
         // Non-streamed body reads after ResponseHeadersRead have the same unbounded-read exposure.
         private static readonly TimeSpan NonStreamBodyReadTimeout = TimeSpan.FromSeconds(100);
 
@@ -1824,9 +1837,7 @@ namespace Malx_AI
                 // A self-hosted server composing a long tool call (a whole file) sends only
                 // keep-alives until the call is complete, so with tools attached the first real
                 // delta can legitimately take minutes.
-                TimeSpan firstContentTimeout = usesCustomTransport
-                    ? (tools != null && tools.Count > 0 ? CustomEndpointToolCallFirstContentTimeout : CustomEndpointStreamFirstContentTimeout)
-                    : StreamFirstContentTimeout;
+                TimeSpan firstContentTimeout = FirstContentTimeout(usesCustomTransport, tools != null && tools.Count > 0);
 
                 while (true)
                 {
