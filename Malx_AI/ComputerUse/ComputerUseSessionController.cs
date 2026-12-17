@@ -86,6 +86,14 @@ namespace Malx_AI.ComputerUse
             // model on its next turn and stay in every later payload (see GoalWithUserNotes).
             var pendingUserMessages = new System.Collections.Concurrent.ConcurrentQueue<string>();
             var userNotes = new List<string>();
+            // Instructions (not questions) the user added while a task ran. The task's outcome plan
+            // is fixed when it starts, so added work runs as the next task once this one finishes
+            // instead of being dropped when the plan completes.
+            var followUps = new List<string>();
+            var finishedTasks = new List<string>();
+            // The task being worked on: the request, then each follow-up or spoken next task.
+            string activeGoal = request.Goal;
+            int taskStartStep = 0;
             var transcript = new StringBuilder();
             int steps = 0;
             string summary = "Computer Use stopped.";
@@ -165,7 +173,64 @@ namespace Malx_AI.ComputerUse
                 int? tabCountBeforeAction = null;
                 string? refusedOutcome = null;
                 int outcomeRefusals = 0;
-                while (!token.IsCancellationRequested && steps < MaxSteps)
+                // Ends the current task. Returns true when there is a next one to start in this same
+                // session: work the user added while this one ran, or (in voice mode) the next
+                // thing they say within a few minutes of being told it is done.
+                async Task<bool> ContinueWithNextTaskAsync(string finished)
+                {
+                    while (pendingUserMessages.TryDequeue(out string? late))
+                        followUps.Add(late);
+                    string? next = followUps.Count > 0 ? string.Join("\n", followUps) : null;
+                    if (next == null && hud.VoiceMode && !token.IsCancellationRequested)
+                    {
+                        hud.Say(finished);
+                        hud.SetStatus("Done · listening for your next task");
+                        DateTime until = DateTime.UtcNow.AddMinutes(3);
+                        while (next == null && DateTime.UtcNow < until && !token.IsCancellationRequested && hud.VoiceMode)
+                        {
+                            if (pendingUserMessages.TryDequeue(out string? spoken))
+                                next = spoken;
+                            else
+                                await Task.Delay(200, token).ConfigureAwait(true);
+                        }
+                        if (next == null && !token.IsCancellationRequested)
+                            hud.AppendLog("No new task for 3 minutes, so this session has ended.");
+                    }
+                    if (string.IsNullOrWhiteSpace(next) || token.IsCancellationRequested)
+                        return false;
+
+                    finishedTasks.Add(finished);
+                    followUps.Clear();
+                    userNotes.Clear();
+                    recentActions.Clear();
+                    activeGoal = next + "\n\n(Earlier in this session: " + finished
+                        + " Keep that work; do only what this new request still needs.)";
+                    taskContract = null;
+                    taskProgress = new ComputerUseTaskProgress();
+                    taskVisuallyComplete = false;
+                    trackedOutcome = null;
+                    refusedOutcome = null;
+                    outcomeRefusals = 0;
+                    sameTargetNoProgress = 0;
+                    completedAtLastAction = 0;
+                    turnsWithoutInput = 0;
+                    actionsWithoutEffect = 0;
+                    repeatCount = 0;
+                    assessmentDue = false;
+                    taskStartStep = steps;
+                    lastObservation = "[NEW TASK] The previous task is finished. Work on the new request now.";
+                    hud.SetStatus("Next task");
+                    hud.AppendLog("[NEXT TASK] " + next);
+                    request.OnChat?.Invoke("Computer Use next task: " + next);
+                    await BackendLogService.LogEventAsync("ComputerUse.NextTask", Clip(next, 400)).ConfigureAwait(true);
+                    return true;
+                }
+
+                string Combined(string last) => finishedTasks.Count == 0
+                    ? last
+                    : string.Join(" ", finishedTasks.Select((t, i) => $"Task {i + 1}: {t}")) + $" Task {finishedTasks.Count + 1}: {last}";
+
+                while (!token.IsCancellationRequested && steps - taskStartStep < MaxSteps)
                 {
                     if (++turnsWithoutInput > 5)
                     {
@@ -187,11 +252,11 @@ namespace Malx_AI.ComputerUse
                         hud.BeginWait("Defining requested outcomes");
                         // Recorded before the call, so a turn that never comes back leaves a trace
                         // instead of an unexplained gap between session start and nothing at all.
-                        await BackendLogService.LogEventAsync("ComputerUse.PlanStarted", request.Goal).ConfigureAwait(true);
+                        await BackendLogService.LogEventAsync("ComputerUse.PlanStarted", activeGoal).ConfigureAwait(true);
                         ComputerUsePlanning.Result plan;
                         try
                         {
-                            plan = await ComputerUsePlanning.CreateAsync(request.Goal, request.NavigationContext,
+                            plan = await ComputerUsePlanning.CreateAsync(activeGoal, request.NavigationContext,
                                 (system, payload, ct) => InferTurnWithTimeoutAsync(request, system, payload, capture, ct, planning: true),
                                 token, async (attempt, error, raw) =>
                                 {
@@ -336,7 +401,9 @@ namespace Malx_AI.ComputerUse
                         hud.AppendLog(summary);
                         await BackendLogService.LogEventAsync("ComputerUse.TaskComplete",
                             $"Step {steps}; {summary}").ConfigureAwait(true);
-                        return new ComputerUseSessionResult { Completed = true, Summary = summary, Steps = steps };
+                        if (await ContinueWithNextTaskAsync(summary).ConfigureAwait(true))
+                            continue;
+                        return new ComputerUseSessionResult { Completed = true, Summary = Combined(summary), Steps = steps };
                     }
 
                     string actionEvidence = ReconcileActionEvidence(capture, ref pendingActionEvidence, executionLedger, ref screenChangedAfterLastAction);
@@ -364,7 +431,7 @@ namespace Malx_AI.ComputerUse
                             + (taskContract.Current?.Kind == "browser" ? "\n" + verification : "");
                         string assessmentRaw = await InferTurnWithTimeoutAsync(request,
                                 ComputerUseVisualAssessment.SystemPrompt,
-                                ComputerUseVisualAssessment.BuildPayload(request.Goal, taskProgress, capture,
+                                ComputerUseVisualAssessment.BuildPayload(activeGoal, taskProgress, capture,
                                     executionLedger, assessmentConstraints, lastActionResult,
                                     recentActions.Select(action => action.Render()).ToList()),
                                 capture, token, verification: true).ConfigureAwait(true);
@@ -465,21 +532,27 @@ namespace Malx_AI.ComputerUse
                     }
 
                     bool newUserMessage = false;
+                    bool askedQuestion = false;
                     while (pendingUserMessages.TryDequeue(out string? userMessage))
                     {
                         userNotes.Add(userMessage);
                         newUserMessage = true;
+                        if (ComputerUseVoiceText.IsQuestion(userMessage))
+                            askedQuestion = true;
+                        else
+                            followUps.Add(userMessage);
                     }
                     if (userNotes.Count > 6)
                         userNotes.RemoveRange(0, userNotes.Count - 6);
                     if (newUserMessage)
                     {
-                        lastObservation = (lastObservation ?? "") + "\n[USER MESSAGE] The user just sent a new instruction: \""
-                            + userNotes[^1] + "\". Read it and follow it on this turn. It overrides the original goal where they conflict.";
+                        lastObservation = (lastObservation ?? "") + (askedQuestion
+                            ? "\n[USER MESSAGE] The user just asked: \"" + userNotes[^1] + "\". Answer it in reply (one or two short sentences, from what you can see and have done), then carry on with the task."
+                            : "\n[USER MESSAGE] The user just said: \"" + userNotes[^1] + "\". Follow it from this turn: a change to the current work overrides the original goal where they conflict; new work is done after the current task (the controller queues it). Say briefly in reply what you will do.");
                         turnsWithoutInput = 0;
                     }
 
-                    string userPayload = BuildUserPayload(GoalWithUserNotes(request.Goal, userNotes), request.NavigationContext, capture,
+                    string userPayload = BuildUserPayload(GoalWithUserNotes(activeGoal, userNotes), request.NavigationContext, capture,
                         taskContract.Describe() + "\n" + lastObservation,
                         recentActions.Select(action => action.Render()).ToList(), taskProgress, executionLedger, steps, mode);
                     hud.BeginWait($"Step {steps}/{MaxSteps} · thinking");
@@ -510,6 +583,13 @@ namespace Malx_AI.ComputerUse
                     ComputerUseTurn turn = ComputerUseActionParser.Parse(raw);
                     if (!string.IsNullOrWhiteSpace(turn.Thinking))
                         hud.AppendThought(turn.Thinking);
+                    if (!string.IsNullOrWhiteSpace(turn.Reply))
+                    {
+                        // Words for the user: shown in the panel, read aloud in voice mode, and
+                        // copied to the Workplace run card.
+                        hud.AppendReply(turn.Reply);
+                        request.OnChat?.Invoke("Computer Use: " + turn.Reply);
+                    }
 
                     // The session log recorded outcome checks but never the actions themselves, so a
                     // run that "did nothing" left no way to tell whether the model chose nothing,
@@ -549,8 +629,13 @@ namespace Malx_AI.ComputerUse
                     if (turn.Action.Type == ComputerUseActionType.Done)
                     {
                         if (string.Equals(turn.Action.Outcome, "blocked", StringComparison.OrdinalIgnoreCase))
-                            return new ComputerUseSessionResult { Completed = false, Steps = steps,
-                                Summary = "Computer Use could not complete the task: " + turn.Action.Summary };
+                        {
+                            string blocked = "Computer Use could not complete the task: " + turn.Action.Summary;
+                            hud.AppendLog(blocked);
+                            if (await ContinueWithNextTaskAsync(blocked).ConfigureAwait(true))
+                                continue;
+                            return new ComputerUseSessionResult { Completed = false, Steps = steps, Summary = Combined(blocked) };
+                        }
                         // A complete contract is proof in its own right; the visual assessment is
                         // only needed while outcomes remain unverified.
                         if (!taskContract.Complete
@@ -594,7 +679,9 @@ namespace Malx_AI.ComputerUse
                         summary = string.IsNullOrWhiteSpace(turn.Action.Summary) ? "Computer Use finished." : turn.Action.Summary;
                         hud.SetStatus("Done");
                         hud.AppendLog(summary);
-                        return new ComputerUseSessionResult { Completed = true, Summary = summary, Steps = steps };
+                        if (await ContinueWithNextTaskAsync(summary).ConfigureAwait(true))
+                            continue;
+                        return new ComputerUseSessionResult { Completed = true, Summary = Combined(summary), Steps = steps };
                     }
 
                     if (turn.Action.Type == ComputerUseActionType.Screenshot)
@@ -640,7 +727,7 @@ namespace Malx_AI.ComputerUse
 
                     if (turn.Action.Type == ComputerUseActionType.Type
                         && capture.BrowserState?.AddressHasFocus == true
-                        && ComputerUseTrustedNavigation.IsUnverifiedOwnedRepositoryNavigation(request.Goal, request.NavigationContext, turn.Action.Text))
+                        && ComputerUseTrustedNavigation.IsUnverifiedOwnedRepositoryNavigation(activeGoal, request.NavigationContext, turn.Action.Text))
                     {
                         lastObservation = "[OWNED RESOURCE EVIDENCE REQUIRED] This task names an owned GitHub repository, but its exact URL is not controller-verified. Do not type a guessed github.com owner/path. Finish this sub-goal as blocked and ask the user for the repository URL.";
                         hud.AppendLog("Blocked an inferred GitHub repository address without evidence.");
@@ -873,8 +960,8 @@ namespace Malx_AI.ComputerUse
                     }
                 }
 
-                if (steps >= MaxSteps)
-                    summary = "Computer Use reached the step limit.";
+                if (steps - taskStartStep >= MaxSteps)
+                    summary = Combined("Computer Use reached the step limit.");
                 else if (token.IsCancellationRequested)
                     summary = "Computer Use stopped by the user.";
 

@@ -45,6 +45,9 @@ namespace Malx_AI.Agent
             @"[A-Za-z]:(?:[\\/]{1,2}[^\\/\s'""`;|,()<>]+)+\.[A-Za-z0-9]{1,8}\b",
             RegexOptions.Compiled);
 
+        /// <summary>True when a shell command writes a file (any of the write forms above).</summary>
+        public static bool CommandWrites(string? command) => WriteVerb.IsMatch(command ?? string.Empty);
+
         /// <summary>Files a shell command writes in place, by the paths it names. Empty for commands that only read.</summary>
         public static IReadOnlyList<string> FilesWrittenByCommand(string? command)
         {

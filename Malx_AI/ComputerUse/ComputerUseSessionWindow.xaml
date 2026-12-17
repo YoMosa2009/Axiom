@@ -80,6 +80,36 @@
             </Setter>
         </Style>
 
+        <!-- A status badge and its sentence. The badge takes its colour from the theme by tone. -->
+        <DataTemplate x:Key="StatusItemTemplate">
+            <StackPanel Margin="0,0,0,6">
+                <Border x:Name="BadgePill" CornerRadius="4" Padding="5,1" HorizontalAlignment="Left" Margin="0,0,0,2"
+                        Background="{DynamicResource SurfaceSunkenBrush}">
+                    <TextBlock x:Name="BadgeText" Text="{Binding Badge}" FontSize="9" FontWeight="SemiBold"
+                               Foreground="{DynamicResource MutedTextBrush}"/>
+                </Border>
+                <TextBlock Text="{Binding Body}" FontSize="10.5" TextWrapping="Wrap" LineHeight="15"
+                           Foreground="{DynamicResource MutedTextBrush}"/>
+            </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding HasBadge}" Value="False">
+                    <Setter TargetName="BadgePill" Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Tone}" Value="Good">
+                    <Setter TargetName="BadgeText" Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Tone}" Value="Warn">
+                    <Setter TargetName="BadgeText" Property="Foreground" Value="{DynamicResource WarningBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Tone}" Value="Bad">
+                    <Setter TargetName="BadgeText" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Tone}" Value="Info">
+                    <Setter TargetName="BadgeText" Property="Foreground" Value="{DynamicResource AccentBrightBrush}"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
         <!-- One transcript item. Kind decides the look: the user's own message (right, accent
              bubble), the model's reasoning (plain text), an action (compact tool row), or a quiet
              status line with an optional badge. -->
@@ -88,6 +118,14 @@
                 <!-- User message -->
                 <Border x:Name="UserBubble" Visibility="Collapsed" HorizontalAlignment="Right" MaxWidth="270"
                         Background="{DynamicResource AccentSoftBrush}" CornerRadius="12,12,4,12" Padding="10,6">
+                    <TextBlock Text="{Binding Body}" FontSize="12" TextWrapping="Wrap" LineHeight="17"
+                               Foreground="{DynamicResource NotebookTextBrush}"/>
+                </Border>
+
+                <!-- The model answering the user -->
+                <Border x:Name="ReplyBubble" Visibility="Collapsed" HorizontalAlignment="Left" MaxWidth="290"
+                        Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}"
+                        BorderThickness="1" CornerRadius="12,12,12,4" Padding="10,6">
                     <TextBlock Text="{Binding Body}" FontSize="12" TextWrapping="Wrap" LineHeight="17"
                                Foreground="{DynamicResource NotebookTextBrush}"/>
                 </Border>
@@ -114,29 +152,67 @@
                     </DockPanel>
                 </Border>
 
-                <!-- Status line -->
-                <StackPanel x:Name="StatusLine" Orientation="Vertical">
-                    <Border Background="{Binding BadgeBackground}" CornerRadius="4" Padding="5,1"
-                            HorizontalAlignment="Left" Margin="0,0,0,3">
-                        <Border.Style>
-                            <Style TargetType="Border">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding HasBadge}" Value="False">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
+                <!-- A single status line -->
+                <ContentPresenter x:Name="StatusLine" Content="{Binding}" ContentTemplate="{StaticResource StatusItemTemplate}"/>
+
+                <!-- Several checks in a row, folded into one drop-down row -->
+                <StackPanel x:Name="StatusGroupRow" Visibility="Collapsed">
+                    <ToggleButton IsChecked="{Binding IsExpanded, Mode=TwoWay}" Cursor="Hand" Background="Transparent"
+                                  BorderThickness="0" HorizontalContentAlignment="Stretch" Padding="0"
+                                  AutomationProperties.Name="Show checks">
+                        <ToggleButton.Template>
+                            <ControlTemplate TargetType="ToggleButton">
+                                <Border x:Name="Row" Background="Transparent" CornerRadius="6" Padding="4,3">
+                                    <DockPanel>
+                                        <Path x:Name="Chevron" DockPanel.Dock="Left" Width="8" Height="8" Margin="0,4,7,0"
+                                              VerticalAlignment="Top" Stretch="Uniform"
+                                              Fill="{DynamicResource MutedTextBrush}" Data="M0,0 L6,5 L0,10 Z"
+                                              RenderTransformOrigin="0.5,0.5">
+                                        </Path>
+                                        <Ellipse x:Name="ToneDot" DockPanel.Dock="Left" Width="6" Height="6" Margin="0,5,7,0"
+                                                 VerticalAlignment="Top" Fill="{DynamicResource MutedTextBrush}"/>
+                                        <TextBlock Text="{Binding Summary}" FontSize="10.5" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{DynamicResource MutedTextBrush}"/>
+                                    </DockPanel>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Row" Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+                                    </Trigger>
+                                    <Trigger Property="IsChecked" Value="True">
+                                        <Setter TargetName="Chevron" Property="RenderTransform">
+                                            <Setter.Value>
+                                                <RotateTransform Angle="90"/>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Trigger>
+                                    <DataTrigger Binding="{Binding LatestTone}" Value="Good">
+                                        <Setter TargetName="ToneDot" Property="Fill" Value="{DynamicResource SuccessBrush}"/>
                                     </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
-                        <TextBlock Text="{Binding Badge}" FontSize="9" FontWeight="SemiBold"
-                                   Foreground="{Binding BadgeForeground}"/>
-                    </Border>
-                    <TextBlock Text="{Binding Body}" FontSize="10.5" TextWrapping="Wrap" LineHeight="15"
-                               Foreground="{DynamicResource MutedTextBrush}"/>
+                                    <DataTrigger Binding="{Binding LatestTone}" Value="Warn">
+                                        <Setter TargetName="ToneDot" Property="Fill" Value="{DynamicResource WarningBrush}"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding LatestTone}" Value="Bad">
+                                        <Setter TargetName="ToneDot" Property="Fill" Value="{DynamicResource DangerBrush}"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding LatestTone}" Value="Info">
+                                        <Setter TargetName="ToneDot" Property="Fill" Value="{DynamicResource AccentBrightBrush}"/>
+                                    </DataTrigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </ToggleButton.Template>
+                    </ToggleButton>
+                    <ItemsControl x:Name="StatusGroupItems" ItemsSource="{Binding Items}" Margin="19,4,0,0"
+                                  ItemTemplate="{StaticResource StatusItemTemplate}" Visibility="Collapsed"/>
                 </StackPanel>
             </Grid>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Kind}" Value="User">
                     <Setter TargetName="UserBubble" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="StatusLine" Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="Reply">
+                    <Setter TargetName="ReplyBubble" Property="Visibility" Value="Visible"/>
                     <Setter TargetName="StatusLine" Property="Visibility" Value="Collapsed"/>
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Kind}" Value="Thought">
@@ -146,6 +222,13 @@
                 <DataTrigger Binding="{Binding Kind}" Value="Action">
                     <Setter TargetName="ActionRow" Property="Visibility" Value="Visible"/>
                     <Setter TargetName="StatusLine" Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="StatusGroup">
+                    <Setter TargetName="StatusGroupRow" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="StatusLine" Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                    <Setter TargetName="StatusGroupItems" Property="Visibility" Value="Visible"/>
                 </DataTrigger>
                 <DataTrigger Binding="{Binding HasBody}" Value="False">
                     <Setter TargetName="ActionDetail" Property="Visibility" Value="Collapsed"/>
@@ -167,21 +250,10 @@
             <DropShadowEffect Color="#000000" BlurRadius="24" ShadowDepth="6" Opacity="0.45"/>
         </Border.Effect>
         <DockPanel>
-            <!-- Header: drag handle, live status, Stop -->
+            <!-- Header: drag handle and live status -->
             <Border DockPanel.Dock="Top" Padding="14,11,12,10" Background="Transparent"
                     MouseLeftButtonDown="Header_MouseLeftButtonDown">
                 <DockPanel>
-                    <Button x:Name="StopButton" DockPanel.Dock="Right" Style="{StaticResource HudButton}"
-                            Height="28" Padding="12,0" Click="StopButton_Click"
-                            AutomationProperties.AutomationId="ComputerUseStopButton"
-                            Background="{DynamicResource DangerBrush}" BorderBrush="{DynamicResource DangerBrush}"
-                            Foreground="#FFFFFF" ToolTip="Stop Computer Use">
-                        <StackPanel Orientation="Horizontal">
-                            <Rectangle Width="8" Height="8" RadiusX="1.5" RadiusY="1.5" Fill="#FFFFFF" Margin="0,0,6,0"
-                                       VerticalAlignment="Center"/>
-                            <TextBlock Text="Stop" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
                     <StackPanel VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
                             <Ellipse x:Name="LiveDot" Width="7" Height="7" Fill="{DynamicResource PrimaryAccentBrush}"
@@ -219,6 +291,24 @@
                         <Path Width="12" Height="12" Stretch="Uniform" Fill="{DynamicResource OnAccentBrush}"
                               Data="M12,4 L19,11 L17.6,12.4 L13,7.8 L13,20 L11,20 L11,7.8 L6.4,12.4 L5,11 Z"/>
                     </Button>
+                    <!-- Stop sits with the message box, where the user's hands already are -->
+                    <Button x:Name="StopButton" DockPanel.Dock="Right" Style="{StaticResource HudButton}"
+                            Height="30" Padding="10,0" Margin="0,0,6,0" Click="StopButton_Click"
+                            AutomationProperties.AutomationId="ComputerUseStopButton"
+                            Background="{DynamicResource DangerBrush}" BorderBrush="{DynamicResource DangerBrush}"
+                            Foreground="#FFFFFF" ToolTip="Stop Computer Use">
+                        <StackPanel Orientation="Horizontal">
+                            <Rectangle Width="8" Height="8" RadiusX="1.5" RadiusY="1.5" Fill="#FFFFFF" Margin="0,0,6,0"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Text="Stop" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <!-- Voice mode: speak instructions and questions; each pause sends what was said,
+                         and replies are read aloud. Stays on for the next session. -->
+                    <ToggleButton x:Name="MicButton" DockPanel.Dock="Right" Height="30" Margin="0,0,6,0"
+                                  Style="{StaticResource MicToggleButtonStyle}" VerticalAlignment="Center"
+                                  AutomationProperties.AutomationId="ComputerUseMicButton"
+                                  AutomationProperties.Name="Voice mode" ToolTip="Voice mode: talk to Computer Use while it works"/>
                     <Grid>
                         <TextBox x:Name="MessageInput" Background="Transparent" BorderThickness="0"
                                  Foreground="{DynamicResource NotebookTextBrush}" CaretBrush="{DynamicResource NotebookTextBrush}"

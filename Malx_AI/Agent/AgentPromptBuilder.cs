@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace Malx_AI.Agent
@@ -187,6 +189,18 @@ namespace Malx_AI.Agent
             {
                 builder.AppendLine($"STRICT PROJECT SCOPE: Work ONLY inside '{scope.RootPath}'. Never inspect, write, or execute commands targeting paths outside this folder.");
                 builder.AppendLine($"Commands start in the working folder '{scope.RootPath}', so a relative path like hello.py means a file there.");
+                List<string> given = scope.ReadableAttachments
+                    .Where(path => !scope.Allows(path))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Take(20)
+                    .ToList();
+                if (given.Count > 0)
+                {
+                    // Without this the model refused files the user handed it, citing the rule above.
+                    builder.AppendLine("EXCEPTION, files the user gave you: the user attached or named these outside the project folder, so you MAY read them (read_file, list_directory, search_text, or a command that only reads them). Never change, move or delete them; write any results inside the project folder:");
+                    foreach (string path in given)
+                        builder.AppendLine($"- {path}");
+                }
             }
             if (!string.IsNullOrWhiteSpace(browserSummary))
                 builder.AppendLine($"Detected browser environment: {browserSummary} (use browser_control directly for browsing/searching/reading pages/downloading/installing).");

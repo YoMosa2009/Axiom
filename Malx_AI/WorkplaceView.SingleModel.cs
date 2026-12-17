@@ -269,6 +269,7 @@ namespace Malx_AI
             else
                 _askUserSession = null;
             string payload = BuildSingleModelPayload(runContext, contextState, knowledgePacket, hasKnowledge, sharedVocabularySection);
+            DateTime modelStartedUtc = DateTime.UtcNow;
             ReasoningParser.ParsedResponse result = await ExecuteCouncilRoleAsync(
                 CouncilRole.Builder,
                 systemPrompt,
@@ -318,6 +319,9 @@ namespace Malx_AI
 
             runContext.BuilderOutput = output;
             runContext.BuilderThinking = result.ThinkingContent;
+            // Shown on the answer card as a collapsed "Thought for …" block (AppendChat applies it).
+            if (result.HasThinking && !string.IsNullOrWhiteSpace(result.ThinkingContent))
+                _pendingCardThinking = (result.ThinkingContent!, DateTime.UtcNow - modelStartedUtc);
             runContext.BuilderProducedCode = DetectCodeOutput(output).IsCode;
             runContext.PipelineMetadata.Add(new StageMetadata { StageName = "Single Agent" });
             contextState.BuilderOutput = output;

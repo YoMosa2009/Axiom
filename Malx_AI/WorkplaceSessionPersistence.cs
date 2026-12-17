@@ -71,6 +71,8 @@ namespace Malx_AI
         public string? ModelLabel { get; set; }
         /// <summary>On a user message that started an agent run: the run's undo record folder (its checkpoint).</summary>
         public string? CheckpointRoot { get; set; }
+        /// <summary>The model's reasoning during the run, when it returned any; null for older sessions.</summary>
+        public string? Thinking { get; set; }
     }
 
     public sealed class WorkplaceDocumentDto

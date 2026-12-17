@@ -47,11 +47,65 @@ namespace Malx_AI.Agent
         }
 
         /// <summary>
-        /// Files the user attached to this turn. They live in Axiom's own storage, outside the
-        /// project folder, so a folder scope refused them and the agent went looking for an
-        /// online PDF reader instead (owner logs). They may be read, never written.
+        /// Files and folders the user pointed the agent at: attachments (Axiom's stored copy and
+        /// the original file) and absolute paths written in their own message. They may sit
+        /// outside the project folder or on another drive; the user chose them, so the agent may
+        /// read them (a folder: anything inside it), never write them.
         /// </summary>
         public IReadOnlyCollection<string> ReadableAttachments { get; init; } = Array.Empty<string>();
+
+        // C:\..., D:/..., "quoted paths with spaces" and 'single-quoted' ones.
+        private static readonly Regex NamedPathRegex = new(
+            @"""(?<p>[A-Za-z]:[\\/][^""\r\n]+)""|'(?<p>[A-Za-z]:[\\/][^'\r\n]+)'|(?<![A-Za-z0-9_])(?<p>[A-Za-z]:[\\/][^\s""'`<>|*?]*)",
+            RegexOptions.Compiled);
+
+        /// <summary>Existing files and folders the user named by absolute path in their message.</summary>
+        public static IReadOnlyList<string> PathsNamedIn(string? message)
+        {
+            var found = new List<string>();
+            if (string.IsNullOrWhiteSpace(message))
+                return found;
+            foreach (Match match in NamedPathRegex.Matches(message))
+            {
+                string candidate = match.Groups["p"].Value.Trim().TrimEnd('.', ',', ';', ':', ')', ']', '}', '!', '?');
+                // An unquoted path with spaces is cut at the first space: try it as written up to each later space too.
+                foreach (string attempt in Extend(candidate, message, match))
+                {
+                    try
+                    {
+                        string full = Path.GetFullPath(attempt);
+                        if ((File.Exists(full) || Directory.Exists(full)) && !found.Contains(full, StringComparer.OrdinalIgnoreCase))
+                        {
+                            found.Add(full);
+                            break;
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+            return found;
+        }
+
+        private static IEnumerable<string> Extend(string candidate, string message, Match match)
+        {
+            yield return candidate;
+            if (match.Value.StartsWith('"') || match.Value.StartsWith('\''))
+                yield break;
+            int end = match.Index + match.Length;
+            string rest = message[end..];
+            int lineEnd = rest.IndexOfAny(new[] { '\r', '\n' });
+            if (lineEnd >= 0)
+                rest = rest[..lineEnd];
+            string[] words = rest.Split(' ');
+            string longer = candidate;
+            for (int i = 1; i < Math.Min(words.Length, 8); i++)
+            {
+                longer += " " + words[i];
+                yield return longer.TrimEnd('.', ',', ';', ':', ')', ']', '}', '!', '?');
+            }
+        }
 
         public bool AllowsRead(string absolutePath)
         {
@@ -65,8 +119,13 @@ namespace Malx_AI.Agent
                 string target = Path.GetFullPath(absolutePath);
                 foreach (string attachment in ReadableAttachments)
                 {
-                    if (!string.IsNullOrWhiteSpace(attachment)
-                        && string.Equals(Path.GetFullPath(attachment), target, StringComparison.OrdinalIgnoreCase))
+                    if (string.IsNullOrWhiteSpace(attachment))
+                        continue;
+                    string allowed = Path.GetFullPath(attachment).TrimEnd(Path.DirectorySeparatorChar);
+                    if (string.Equals(allowed, target.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
+                        return true;
+                    if (Directory.Exists(allowed)
+                        && target.StartsWith(allowed + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                         return true;
                 }
             }
@@ -321,14 +380,8 @@ namespace Malx_AI.Agent
 
             command = NormalizeCommand(command);
 
-            if (!_scope.EntireComputer && !string.IsNullOrWhiteSpace(_scope.RootPath))
-            {
-                if (CommandSafetyReviewer.ReferencesPathOutsideScope(command, _scope.RootPath, out string? offendingPath))
-                {
-                    return AgentToolResult.Fail(
-                        $"Strict project scope violation: command references '{offendingPath}', which is outside '{_scope.RootPath}'.");
-                }
-            }
+            if (CommandScopeViolation(command) is { } scopeViolation)
+                return AgentToolResult.Fail(scopeViolation);
 
             string requestedCwd = call.Arg("cwd");
             if (!string.IsNullOrWhiteSpace(requestedCwd) && !TryResolve(requestedCwd, out _, out string cwdError))
@@ -491,14 +544,8 @@ namespace Malx_AI.Agent
 
             command = NormalizeCommand(command);
 
-            if (!_scope.EntireComputer && !string.IsNullOrWhiteSpace(_scope.RootPath))
-            {
-                if (CommandSafetyReviewer.ReferencesPathOutsideScope(command, _scope.RootPath, out string? offendingPath))
-                {
-                    return AgentToolResult.Fail(
-                        $"Strict project scope violation: command references '{offendingPath}', which is outside '{_scope.RootPath}'.");
-                }
-            }
+            if (CommandScopeViolation(command) is { } scopeViolation)
+                return AgentToolResult.Fail(scopeViolation);
 
             string requestedCwd = call.Arg("cwd");
             if (!string.IsNullOrWhiteSpace(requestedCwd) && !TryResolve(requestedCwd, out _, out string cwdError))
@@ -874,7 +921,7 @@ namespace Malx_AI.Agent
 
         private AgentToolResult ListDirectory(AgentToolCall call)
         {
-            if (!TryResolve(call.Arg("path", "."), out string path, out string error))
+            if (!TryResolve(call.Arg("path", "."), out string path, out string error, forRead: true))
                 return AgentToolResult.Fail(error);
             if (!Directory.Exists(path))
                 return AgentToolResult.Fail($"No such directory: {path}");
@@ -894,7 +941,7 @@ namespace Malx_AI.Agent
         private AgentToolResult FindFiles(AgentToolCall call)
         {
             string pattern = call.Arg("pattern", "*");
-            if (!TryResolve(call.Arg("path", "."), out string root, out string error))
+            if (!TryResolve(call.Arg("path", "."), out string root, out string error, forRead: true))
                 return AgentToolResult.Fail(error);
             if (!Directory.Exists(root))
                 return AgentToolResult.Fail($"No such directory: {root}");
@@ -922,7 +969,7 @@ namespace Malx_AI.Agent
             string pattern = call.Arg("pattern");
             if (string.IsNullOrWhiteSpace(pattern))
                 return AgentToolResult.Fail("No search pattern supplied.");
-            if (!TryResolve(call.Arg("path", "."), out string root, out string error))
+            if (!TryResolve(call.Arg("path", "."), out string root, out string error, forRead: true))
                 return AgentToolResult.Fail(error);
             bool singleFile = File.Exists(root);
             if (!singleFile && !Directory.Exists(root))
@@ -965,6 +1012,21 @@ namespace Malx_AI.Agent
             if (!string.IsNullOrWhiteSpace(requested) && TryResolve(requested, out string resolved, out _) && Directory.Exists(resolved))
                 return resolved;
             return _scope.WorkingDirectory;
+        }
+
+        /// <summary>
+        /// Why a command may not run in a folder scope, or null. Files the user attached or named
+        /// may be read by a command (a script that parses an attached spreadsheet), never written.
+        /// </summary>
+        private string? CommandScopeViolation(string command)
+        {
+            if (_scope.EntireComputer || string.IsNullOrWhiteSpace(_scope.RootPath))
+                return null;
+            if (!CommandSafetyReviewer.ReferencesPathOutsideScope(command, _scope.RootPath, out string? offendingPath, _scope.AllowsRead))
+                return null;
+            return offendingPath != null && _scope.AllowsRead(offendingPath)
+                ? $"'{offendingPath}' was given to you to read, not change. Read it with read_file, and write results inside '{_scope.RootPath}'."
+                : $"Strict project scope violation: command references '{offendingPath}', which is outside '{_scope.RootPath}'.";
         }
 
         private bool TryResolve(string requested, out string absolute, out string error, bool forRead = false)

@@ -101,6 +101,75 @@ namespace Malx_AI
             set { _isCompacting = value; OnPropertyChanged(); }
         }
 
+        private string _thinkingContent = string.Empty;
+        private bool _isThinkingExpanded;
+        private bool _isThinkingWorking;
+        private DateTime? _thinkingStartedUtc;
+        private TimeSpan? _thinkingElapsed;
+
+        /// <summary>
+        /// The model's own reasoning during this run, when the provider returns it. Shown as a
+        /// collapsed "Thought for …" block above the answer (the same ThinkingTrace as Normal Chat).
+        /// </summary>
+        public string ThinkingContent
+        {
+            get => _thinkingContent;
+            set
+            {
+                _thinkingContent = value ?? string.Empty;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(HasThinking));
+                OnPropertyChanged(nameof(ThinkingSettledLabel));
+            }
+        }
+
+        public bool HasThinking => _thinkingContent.Length > 0 || _isThinkingWorking;
+
+        public bool IsThinkingExpanded
+        {
+            get => _isThinkingExpanded;
+            set { _isThinkingExpanded = value; OnPropertyChanged(); }
+        }
+
+        /// <summary>True from the first reasoning of a run until the run ends.</summary>
+        public bool IsThinkingWorking
+        {
+            get => _isThinkingWorking;
+            set
+            {
+                if (_isThinkingWorking == value)
+                    return;
+                _isThinkingWorking = value;
+                if (!value && _thinkingStartedUtc is DateTime started)
+                    _thinkingElapsed = DateTime.UtcNow - started;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(HasThinking));
+                OnPropertyChanged(nameof(ThinkingSettledLabel));
+            }
+        }
+
+        public string ThinkingSettledLabel => Malx_AI.Controls.ThinkingTraceModel.SettledReasoningLabel(_thinkingElapsed, null);
+
+        /// <summary>The whole reasoning of a finished answer, with how long the model took.</summary>
+        public void SetThinking(string reasoning, TimeSpan? elapsed)
+        {
+            _thinkingElapsed = elapsed;
+            _isThinkingWorking = false;
+            ThinkingContent = (reasoning ?? string.Empty).Trim();
+            OnPropertyChanged(nameof(IsThinkingWorking));
+        }
+
+        /// <summary>Adds one turn's reasoning; turns are separated by a blank line.</summary>
+        public void AppendThinking(string reasoning)
+        {
+            string text = (reasoning ?? string.Empty).Trim();
+            if (text.Length == 0)
+                return;
+            _thinkingStartedUtc ??= DateTime.UtcNow;
+            IsThinkingWorking = true;
+            ThinkingContent = _thinkingContent.Length == 0 ? text : _thinkingContent + "\n\n" + text;
+        }
+
         /// <summary>Tool steps a Council or Single Model role took while this card was live.</summary>
         public List<string> ActivitySteps { get; } = new();
 

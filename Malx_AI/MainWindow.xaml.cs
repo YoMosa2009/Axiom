@@ -419,12 +419,19 @@ namespace Malx_AI
         private readonly GenerationMonitor _generationMonitor = new();
         private GenerationReadout? _generationReadout;
 
+        /// <summary>The Chat composer's microphone: voice typing into the prompt box.</summary>
+        private DictationController _chatDictation = null!;
+
         public MainWindow()
         {
             try
             {
                 InitializeComponent();
                 InitializeReplyContext();
+                _chatDictation = new DictationController(ChatMicButton,
+                    () => InputBox.Text,
+                    text => { InputBox.Text = text; InputBox.CaretIndex = text.Length; },
+                    problem => AxiomDialog.Show(this, problem, "Voice typing", MessageBoxButton.OK, MessageBoxImage.Information));
                 Deactivated += (_, _) =>
                 {
                     WorkplaceViewControl?.CloseAllPopups();

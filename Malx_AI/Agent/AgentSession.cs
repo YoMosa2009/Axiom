@@ -133,6 +133,9 @@ namespace Malx_AI.Agent
         /// </summary>
         public Action<string>? Said { get; set; }
 
+        /// <summary>Called with the model's reasoning for a turn, when the provider returned any.</summary>
+        public Action<string>? Reasoned { get; set; }
+
         /// <summary>
         /// When true (the default), a user message pauses a model turn that has not started a
         /// tool call, and the turn is asked again with the message.
@@ -606,6 +609,11 @@ namespace Malx_AI.Agent
                     try
                     {
                         reply = await model.NextAsync(goal, history, turn.Token).ConfigureAwait(false);
+                        if (Reasoned != null && !string.IsNullOrWhiteSpace(reply.Reasoning))
+                        {
+                            try { Reasoned(reply.Reasoning!); }
+                            catch { /* a UI callback failure must never stop the run */ }
+                        }
                     }
                     catch (OperationCanceledException) when (pausedForMessage && !token.IsCancellationRequested)
                     {

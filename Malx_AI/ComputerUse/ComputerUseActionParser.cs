@@ -84,6 +84,9 @@ namespace Malx_AI.ComputerUse
                 turn = new ComputerUseTurn
                 {
                     Thinking = thinking,
+                    Reply = ReadString(root, "reply", "say", "answer", "message_to_user")
+                        ?? (actionElement.ValueKind == JsonValueKind.Object ? ReadString(actionElement, "reply", "say", "answer") : null)
+                        ?? "",
                     Progress = progress,
                     Safety = safety,
                     Action = action,

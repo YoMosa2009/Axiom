@@ -890,8 +890,10 @@ namespace Malx_AI
             return new ReasoningParser.ParsedResponse
             {
                 Answer = content,
-                ThinkingContent = reasoningFallback ? reasoning : string.Empty,
-                HasThinking = reasoningFallback,
+                // The reasoning is returned even with an answer, so the answer card can show it
+                // collapsed under "Thought for …"; IsReasoningFallback still marks a reasoning-only reply.
+                ThinkingContent = reasoning,
+                HasThinking = !string.IsNullOrWhiteSpace(reasoning),
                 IsReasoningFallback = reasoningFallback
             };
         }
@@ -2256,7 +2258,8 @@ namespace Malx_AI
                     AttachedImagePaths = msg.AttachedImagePaths?.ToList() ?? new List<string>(),
                     FileChanges = msg.FileChanges?.ToList() ?? new List<WorkplaceFileChange>(),
                     ModelLabel = msg.ModelLabel,
-                    CheckpointRoot = msg.CheckpointRoot
+                    CheckpointRoot = msg.CheckpointRoot,
+                    ThinkingContent = msg.Thinking ?? string.Empty
                 };
 
                 if (NotificationRoles.Contains(message.Role))
@@ -3163,9 +3166,16 @@ namespace Malx_AI
             SendButton.Opacity = empty && !_isProcessing ? 0.45 : 1.0;
         }
 
+        /// <summary>The Workplace composer's microphone: voice typing into the prompt box.</summary>
+        private DictationController _dictation = null!;
+
         public WorkplaceView()
         {
             InitializeComponent();
+            _dictation = new DictationController(WorkplaceMicButton,
+                () => QueryInput.Text,
+                text => { QueryInput.Text = text; QueryInput.CaretOffset = text.Length; },
+                problem => AppendVisibleNotice(problem));
             _generationReadout = new GenerationReadout(_generationMonitor, WorkplaceGenerationStatsRow, WorkplaceGenerationStatsTitle, WorkplaceGenerationStatsLabel);
             QueryInput.TextArea.TextView.LineTransformers.Add(new ProjectCanvasMentionColorizer());
             QueryInput.TextChanged += (_, _) =>
@@ -11756,6 +11766,8 @@ namespace Malx_AI
 
         private async Task SendQueryAsync()
         {
+            // Sending ends voice typing; what was heard so far is already in the box.
+            await _dictation.StopQuietlyAsync();
             if (_scriptedTurnPrompt == null && TryHandleGoalCommand())
                 return;
             bool ownsRun = !_isProcessing;
@@ -11851,6 +11863,8 @@ namespace Malx_AI
 
         private async Task SendQueryCoreAsync()
         {
+            _ = BackendLogService.LogEventAsync("Workplace.Send",
+                $"processing:{_isProcessing} agent:{_agentEnabled} cloud:{_isCloudModeEnabled} hybrid:{_isHybridLocalCouncilSelected} single:{_isSingleModelMode} chars:{(QueryInput.Text ?? string.Empty).Length} scripted:{_scriptedTurnPrompt != null}");
             if (_isProcessing)
             {
                 // A running agent takes the message at its next step; anything else says plainly
@@ -11900,6 +11914,7 @@ namespace Malx_AI
                     {
                         AppendChat("error", "Hybrid Local needs a custom endpoint configured in Settings.");
                         _isProcessing = false;
+                        ReportAgentActivity(null);
                         SendButton.IsEnabled = true;
                         StopButton.IsEnabled = false;
                         return;
@@ -14519,6 +14534,7 @@ namespace Malx_AI
                 MemoryFocusBlock.Text = "Memory Focus: None";
 
                 _isProcessing = false;
+                ReportAgentActivity(null);
                 SendButton.IsEnabled = true;
                 StopButton.IsEnabled = false;
                 _activeTaskComplexity = TaskComplexity.Moderate;
@@ -18923,6 +18939,9 @@ namespace Malx_AI
         private static bool IsCouncilDisplayRole(string role) =>
             role is "agent" or "architect" or "builder" or "critic" or "critic-final";
 
+        /// <summary>A Single Model answer's reasoning, applied to the next agent card AppendChat adds or finalizes.</summary>
+        private (string Text, TimeSpan Elapsed)? _pendingCardThinking;
+
         private void AppendChat(string role, string content, IReadOnlyList<string>? attachedImagePaths = null)
         {
             if (!Dispatcher.CheckAccess())
@@ -18937,9 +18956,18 @@ namespace Malx_AI
             if (IsCouncilDisplayRole(role))
                 content = SanitizeCouncilDisplayText(content);
 
+            (string Text, TimeSpan Elapsed)? thinking = null;
+            if (role is "agent" or "builder" or "assistant" && _pendingCardThinking != null)
+            {
+                thinking = _pendingCardThinking;
+                _pendingCardThinking = null;
+            }
+
             // Finalize an existing streaming card for this role rather than adding a duplicate card.
             if (_streamingCouncilCards.TryGetValue(role, out WorkplaceChatMessage? streamCard))
             {
+                if (thinking is { } streamThinking)
+                    streamCard.SetThinking(streamThinking.Text, streamThinking.Elapsed);
                 streamCard.Content = WorkplaceRunSteps.AppendStepsFooter(content.Trim(), streamCard.ActivitySteps);
                 _streamingCouncilCards.Remove(role);
                 if (ReferenceEquals(_toolStepCard, streamCard))
@@ -18957,6 +18985,8 @@ namespace Malx_AI
                 AttachedImagePaths = attachedImagePaths?.ToList() ?? new List<string>(),
                 ModelLabel = role == "agent" ? GetAgentCardModelName() : null
             };
+            if (thinking is { } cardThinking)
+                message.SetThinking(cardThinking.Text, cardThinking.Elapsed);
 
             if (NotificationRoles.Contains(role))
             {
@@ -19199,7 +19229,8 @@ namespace Malx_AI
                     AttachedImagePaths = c.AttachedImagePaths?.ToList() ?? new List<string>(),
                     FileChanges = c.FileChanges.ToList(),
                     ModelLabel = c.ModelLabel,
-                    CheckpointRoot = c.CheckpointRoot
+                    CheckpointRoot = c.CheckpointRoot,
+                    Thinking = c.ThinkingContent.Length > 0 ? c.ThinkingContent : null
                 }).ToList(),
                 SystemNotifications = new List<WorkplaceChatMessageDto>(),
                 Goal = _goal,
@@ -20280,6 +20311,7 @@ namespace Malx_AI
             finally
             {
                 _isProcessing = false;
+                ReportAgentActivity(null);
                 SendButton.IsEnabled = true;
                 StopButton.IsEnabled = false;
                 _activeCouncilWebPrompt = previousActiveCouncilWebPrompt;
@@ -20360,6 +20392,7 @@ namespace Malx_AI
             finally
             {
                 _isProcessing = false;
+                ReportAgentActivity(null);
                 SendButton.IsEnabled = true;
                 StopButton.IsEnabled = false;
                 if (_cancellationTokenSource?.IsCancellationRequested == false)

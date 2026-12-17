@@ -74,6 +74,12 @@ namespace Malx_AI.Agent
         /// (<see cref="AgentNarration.ForUser"/>).
         /// </summary>
         public string? Said { get; init; }
+
+        /// <summary>
+        /// The model's own reasoning for this turn, when the provider returns it (a thinking
+        /// model's reasoning channel). Shown in a collapsed "Thought for …" block; null otherwise.
+        /// </summary>
+        public string? Reasoning { get; init; }
     }
 
     /// <summary>

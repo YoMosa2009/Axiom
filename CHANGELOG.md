@@ -29,6 +29,17 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
 - **Free cloud trial.** New accounts can start a free $1 trial of Axiom's cloud models, valid for 30 days.
 - **@ComputerUse chat panel.** Follow the run as a conversation, add a message while it works, or stop it. A
   new pointer and a glow around the screen, in your theme's colour, show when Axiom is in control.
+- **Workplace chat reads like a conversation.** The model's answers are plain text in your theme's colours, with
+  no bubble; the time and Copy show when you hover. When the model returns its reasoning, a collapsed "Thought for
+  …" row above the answer opens to show it.
+- **Talk to @ComputerUse.** Turn on the mic in the Computer Use panel and speak while it works: give updates,
+  add tasks or ask questions. Questions get a spoken answer, "stop" ends the run, and tasks you add run next
+  instead of being dropped. After a task it keeps listening for a few minutes for the next one. Uses Axiom's
+  built-in speech model, so it works offline.
+- **@ComputerUse clicks the right control more often.** The model now sees the controls your task names, such
+  as a colour swatch or a menu, even in apps with many buttons, and no longer zooms the app when it means to
+  look closer.
+- **@ComputerUse panel.** Stop now sits next to Send, and checks fold into one row you can open.
 - **12 themes.** Switching theme now repaints the whole app at once, including windows and messages opened later.
 - **Several look-ups in one step.** Cloud models can run up to six searches, calculations or file reads in one
   request, and a later one can use an earlier result. The Workplace agent can also read several files at once.
@@ -42,6 +53,12 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
 
 ### Changed
 
+- **Voice typing.** A microphone button in the Chat and Workplace composers turns speech into text in the prompt
+  box as you talk. It uses speech models built into Axiom (Whisper) that run on your PC and come with the app, so it
+  works offline and needs no Windows speech settings. It levels quiet microphones and handles room noise, uses your
+  graphics card when there is one (Intel, AMD or NVIDIA), and on a PC fast enough finishes each sentence with a more
+  accurate model. The button lights up in your theme's accent while listening and plays a short sound when it starts
+  and stops. Sending the prompt stops it.
 - **Small tasks finish sooner in Workplace.** Extra step budgets and run time now follow the effort level: Medium
   gets one extra budget, not three. An agent that keeps re-tuning the same file after it works is asked to wrap
   up, then stopped with a summary. It also reads and edits files with Axiom's built-in tools instead of slow
@@ -64,6 +81,10 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
 
 ### Fixed
 
+- The "Working" timer in Workplace no longer keeps counting after an @ComputerUse run ends.
+- **Workplace reads the files you give it, wherever they are.** In a chat tied to a project folder, files you
+  attach, and files or folders you name by full path in your message, can now be read even when they're in
+  another folder or on another drive. The agent can read them but not change them.
 - **Deleting Workplace sessions.** Each session in the Workplace list now has a "..." button with Rename and Delete,
   as Chat does, and you can delete your last session too (a fresh one takes its place).
 - Reply bubbles keep the theme's colours instead of the default ones.

@@ -98,6 +98,9 @@
     <Compile Include="..\Malx_AI\OllamaStreamChunkConverter.cs" Link="Production\OllamaStreamChunkConverter.cs" />
     <Compile Include="..\Malx_AI\SkillCanvasDirective.cs" Link="Production\SkillCanvasDirective.cs" />
     <Compile Include="..\Malx_AI\ArtifactLibraries.cs" Link="Production\ArtifactLibraries.cs" />
+    <Compile Include="..\Malx_AI\DictationText.cs" Link="Production\DictationText.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseVoiceText.cs" Link="Production\ComputerUse\ComputerUseVoiceText.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseTargetSelection.cs" Link="Production\ComputerUse\ComputerUseTargetSelection.cs" />
     <Compile Include="..\Malx_AI\SkillArtifactComposer.cs" Link="Production\SkillArtifactComposer.cs" />
     <Compile Include="..\Malx_AI\SmallModelCanvasPlanner.cs" Link="Production\SmallModelCanvasPlanner.cs" />
     <Compile Include="..\Malx_AI\LocalModelFitAdvisor.cs" Link="Production\LocalModelFitAdvisor.cs" />

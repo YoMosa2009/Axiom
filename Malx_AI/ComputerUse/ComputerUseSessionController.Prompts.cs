@@ -26,6 +26,7 @@ namespace Malx_AI.ComputerUse
                 "Return EXACTLY one JSON object and nothing else. Schema:\n" +
                 "{\n" +
                 "  \"thinking\": \"short description of what you see and will do\",\n" +
+                "  \"reply\": \"words for the user, ONLY when they asked you something or must know something now; one or two short sentences; otherwise empty\",\n" +
                 "  \"task_progress\": {\n" +
                 "    \"completed\": [\"controller-verified completions echoed from the previous turn only\"],\n" +
                 "    \"current\": \"one next unfinished sub-goal\",\n" +
@@ -75,7 +76,7 @@ namespace Malx_AI.ComputerUse
                 "- Use type=done with outcome=completed only after all user outcomes are verified; use outcome=blocked with an honest explanation when recovery cannot proceed.\n" +
                 "- Never type secrets you cannot see. Never dump credentials. Never format disks, shut down, or send money.\n" +
                 "- key uses combos like Enter, Tab, Ctrl+S, Win+E, Alt+Tab.\n" +
-                "- scroll dy is wheel steps; negative scrolls up. zoom dy>0 zooms in (Ctrl+wheel).\n" +
+                "- scroll dy is wheel steps; negative scrolls up. zoom dy>0 zooms in (Ctrl+wheel): it changes the APP's own zoom (the page or canvas), it does NOT give you a closer look at the screenshot. Never zoom to find or inspect a control; a small control such as a colour swatch or toolbar icon is clicked directly at its centre.\n" +
                 (mode == ComputerUseMode.Autopilot
                     ? "- Autopilot is on: you may act without a person clicking Allow, but you MUST fill safety.causes, safety.effects, and safety.dangerous on every action.\n"
                     : "- Ask mode is on: keep explanation short; the user must approve each action before it runs.\n");
@@ -123,7 +124,8 @@ namespace Malx_AI.ComputerUse
             if (capture.UiTargets.Count > 0)
             {
                 builder.AppendLine("[ACCESSIBLE TARGETS]");
-                foreach (ComputerUseUiTarget target in capture.UiTargets)
+                string taskText = goal + " " + taskProgress.Current + " " + taskProgress.Next;
+                foreach (ComputerUseUiTarget target in ComputerUseTargetSelection.Select(capture.UiTargets, taskText))
                     builder.AppendLine(target.Describe());
             }
             if (capture.Regions.Count > 0)

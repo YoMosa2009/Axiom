@@ -4368,6 +4368,8 @@ namespace Malx_AI
 
         private async Task SendUserMessageFromInputAsync(string? explicitUserMessage = null, string? temporaryCloudModelId = null)
         {
+            // Sending ends voice typing; what was heard so far is already in the box.
+            await _chatDictation.StopQuietlyAsync();
             // Anonymous usage counts (mode and effort only, never content); off when diagnostics are off.
             DiagnosticsService.RecordFeature("Chat.Send", !_cloudModeActive ? "local"
                 : IsManagedEndpointModelSelected() ? "axiom-cloud"

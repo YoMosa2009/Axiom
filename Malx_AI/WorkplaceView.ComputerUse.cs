@@ -409,6 +409,7 @@ namespace Malx_AI
 
         private void FinishComputerUseRunUi()
         {
+            ReportAgentActivity(null);
             _isProcessing = false;
             SendButton.IsEnabled = true;
             StopButton.IsEnabled = false;

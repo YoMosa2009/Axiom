@@ -2149,6 +2149,7 @@
                                                     </Canvas>
                                             </Viewbox>
                                             </Border>
+                                            <ToggleButton x:Name="ChatMicButton" Margin="0,0,6,0" Style="{StaticResource MicToggleButtonStyle}" VerticalAlignment="Center"/>
                                             <Button x:Name="StopButton" Width="30" Height="30" Margin="0,0,6,0" Click="Stop_Click"
                                                     Style="{StaticResource ChatInputStopButtonStyle}" IsEnabled="False"
                                                     ToolTip="Stop generating" AutomationProperties.Name="Stop generating">

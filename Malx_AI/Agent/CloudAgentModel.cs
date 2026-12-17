@@ -349,7 +349,7 @@ namespace Malx_AI.Agent
                 if (text.Length == 0)
                     return AgentModelReply.Malformed("That reply was empty. Call a tool, or answer the question in words.");
 
-                return AgentModelReply.Answer(text);
+                return AgentModelReply.Answer(text) with { Reasoning = response.Reasoning };
             }
 
             if (!AgentToolNames.IsKnown(toolCall.Name))
@@ -376,7 +376,8 @@ namespace Malx_AI.Agent
             return AgentModelReply.Tool(new AgentToolCall(toolCall.Name.ToLowerInvariant(), arguments)) with
             {
                 Narration = AgentNarration.FromModelText(response.Text) ?? AgentNarration.FromReasoning(response.Reasoning),
-                Said = AgentNarration.ForUser(response.Text)
+                Said = AgentNarration.ForUser(response.Text),
+                Reasoning = response.Reasoning
             };
         }
 

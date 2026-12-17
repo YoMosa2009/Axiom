@@ -276,6 +276,13 @@ namespace Malx_AI
         {
             if (AgentActivityText == null || string.IsNullOrEmpty(_agentActivityLabel))
                 return;
+            // Nothing is running: a path that ended without clearing the line (an @ComputerUse run
+            // did) must not leave "Working 524s" counting up forever.
+            if (!_isProcessing && _pendingAsk == null)
+            {
+                ReportAgentActivity(null);
+                return;
+            }
 
             int seconds = (int)(DateTime.UtcNow - _agentActivityStartedUtc).TotalSeconds;
             string main = string.IsNullOrWhiteSpace(_agentActivityDetail) ? _agentActivityLabel : _agentActivityDetail;
@@ -855,11 +862,15 @@ namespace Malx_AI
                 return;
             }
 
+            // Files the user attached (Axiom's copy and the original) and paths they typed in this
+            // message may be read wherever they are, even outside the project folder or on another drive.
             AgentScope scope = BuildAgentScope() with
             {
                 ReadableAttachments = _documents
-                    .Where(d => !string.IsNullOrWhiteSpace(d.FilePath))
-                    .Select(d => d.FilePath)
+                    .SelectMany(d => new[] { d.FilePath, d.OriginalPath })
+                    .Where(path => !string.IsNullOrWhiteSpace(path))
+                    .Concat(AgentScope.PathsNamedIn(userQuery))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList()
             };
             LocalModelCapabilityProfile? capability = _isCloudModeEnabled
@@ -996,11 +1007,15 @@ namespace Malx_AI
             {
                 var fileDetails = new StringBuilder();
                 fileDetails.AppendLine("[ATTACHED FILES ON DISK]");
-                fileDetails.AppendLine("Read these with read_file at the path shown; PDF, Word, PowerPoint and Excel files come back as text. Do not upload them to any website.");
+                fileDetails.AppendLine("The user attached these for you to use. Read them with read_file at the path shown (they may be outside the project folder; that is allowed for these files); PDF, Word, PowerPoint and Excel files come back as text. Do not upload them to any website, and do not change them: write results inside the project folder.");
                 foreach (DocumentInfo doc in _documents)
                 {
                     string kind = doc.IsImage ? "Image" : "File";
-                    fileDetails.AppendLine($"- {doc.Name} ({kind}): Path = \"{doc.FilePath}\"");
+                    string origin = !string.IsNullOrWhiteSpace(doc.OriginalPath)
+                        && !string.Equals(doc.OriginalPath, doc.FilePath, StringComparison.OrdinalIgnoreCase)
+                        ? $" (copy of \"{doc.OriginalPath}\")"
+                        : string.Empty;
+                    fileDetails.AppendLine($"- {doc.Name} ({kind}): Path = \"{doc.FilePath}\"{origin}");
                 }
 
                 string attachmentManifest = BuildWorkplaceAttachmentIndexBlock(userQuery);
@@ -1137,6 +1152,9 @@ namespace Malx_AI
             session.PlanChanged = plan => ShowAgentPlan(runCard, plan, userQuery);
             session.Narrated = narration => ShowAgentNarration(runCard, narration);
             session.Said = said => ShowAgentSaid(runCard, said);
+            // A thinking model's reasoning goes into a collapsed "Thought for …" block on the card.
+            session.Reasoned = reasoning => Dispatcher.BeginInvoke(() =>
+                (_activeAgentRunCard ?? runCard).Card.AppendThinking(reasoning));
             session.MessagesDelivered = count => ShowAgentNarration(runCard, count == 1
                 ? "Read your message; adjusting the work to it while keeping the original task."
                 : $"Read your {count} messages; adjusting the work to them while keeping the original task.");
@@ -1547,6 +1565,8 @@ namespace Malx_AI
         private void FinishAgentRunUi()
         {
             ReportAgentActivity(null);
+            foreach (WorkplaceChatMessage card in _chatCards.Where(c => c.IsThinkingWorking).ToList())
+                card.IsThinkingWorking = false;
             HideAgentApprovalBar();
             // A run that ends while its question is open leaves no card behind.
             _pendingAsk?.TrySetResult(null);

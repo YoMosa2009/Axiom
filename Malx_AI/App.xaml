@@ -279,6 +279,71 @@
 
         <Style TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}"/>
 
+        <!-- Composer microphone (voice typing). Off: a quiet glyph. On: the theme's accent as a soft
+             fill and a brighter glyph, with three dots breathing to show it is listening. -->
+        <Style x:Key="MicToggleButtonStyle" TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="MinWidth" Value="30"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="ToolTip" Value="Voice typing"/>
+            <Setter Property="AutomationProperties.Name" Value="Voice typing"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Chrome" Background="{TemplateBinding Background}" CornerRadius="9" Padding="7,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <ContentPresenter x:Name="Status" VerticalAlignment="Center" Margin="1,0,7,0" TextElement.FontSize="11"
+                                                  TextElement.Foreground="{TemplateBinding Foreground}" Visibility="Collapsed"/>
+                                <StackPanel x:Name="Dots" Orientation="Horizontal" VerticalAlignment="Center" Margin="1,0,7,0" Visibility="Collapsed">
+                                    <Ellipse x:Name="Dot1" Width="3.5" Height="3.5" Margin="0,0,3,0" Fill="{TemplateBinding Foreground}" Opacity="0.35"/>
+                                    <Ellipse x:Name="Dot2" Width="3.5" Height="3.5" Margin="0,0,3,0" Fill="{TemplateBinding Foreground}" Opacity="0.35"/>
+                                    <Ellipse x:Name="Dot3" Width="3.5" Height="3.5" Fill="{TemplateBinding Foreground}" Opacity="0.35"/>
+                                </StackPanel>
+                                <Grid Width="16" Height="16">
+                                    <Path Stroke="{TemplateBinding Foreground}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                          Data="M8,1.6 C9.4,1.6 10.4,2.6 10.4,4 V7.6 C10.4,9 9.4,10 8,10 C6.6,10 5.6,9 5.6,7.6 V4 C5.6,2.6 6.6,1.6 8,1.6 Z"/>
+                                    <Path Stroke="{TemplateBinding Foreground}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                          Data="M3.4,7.4 C3.4,10.1 5.5,12.2 8,12.2 C10.5,12.2 12.6,10.1 12.6,7.4 M8,12.2 V14.6"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource NotebookTextBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource AccentBrightBrush}"/>
+                                <Setter TargetName="Dots" Property="Visibility" Value="Visible"/>
+                                <Setter Property="ToolTip" Value="Stop voice typing"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard x:Name="Listening">
+                                        <Storyboard RepeatBehavior="Forever">
+                                            <DoubleAnimation Storyboard.TargetName="Dot1" Storyboard.TargetProperty="Opacity" From="0.35" To="1" Duration="0:0:0.42" AutoReverse="True" BeginTime="0:0:0"/>
+                                            <DoubleAnimation Storyboard.TargetName="Dot2" Storyboard.TargetProperty="Opacity" From="0.35" To="1" Duration="0:0:0.42" AutoReverse="True" BeginTime="0:0:0.18"/>
+                                            <DoubleAnimation Storyboard.TargetName="Dot3" Storyboard.TargetProperty="Opacity" From="0.35" To="1" Duration="0:0:0.42" AutoReverse="True" BeginTime="0:0:0.36"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <StopStoryboard BeginStoryboardName="Listening"/>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <!-- Download progress or "Starting" replaces the dots until it is listening. -->
+                            <Trigger Property="HasContent" Value="True">
+                                <Setter TargetName="Status" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="Dots" Property="Visibility" Value="Collapsed"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- List rows: a soft rounded highlight and an accent edge for the selected row, instead of
              the stock grey selection box with its dotted focus rectangle. -->
         <Style TargetType="ListBoxItem">

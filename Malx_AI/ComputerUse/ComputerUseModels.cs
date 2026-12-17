@@ -106,6 +106,8 @@ namespace Malx_AI.ComputerUse
     public sealed class ComputerUseTurn
     {
         public string Thinking { get; init; } = "";
+        /// <summary>Words for the user: an answer to their question or something they need to know. Usually empty.</summary>
+        public string Reply { get; init; } = "";
         public ComputerUseTaskProgress Progress { get; init; } = new();
         public ComputerUseSafetyVerdict Safety { get; init; } = new();
         public ComputerUseAction Action { get; init; } = new();
