@@ -87,9 +87,28 @@ namespace Malx_AI.Agent
 
         public bool IsComposingToolCall => _composingToolCall;
 
+        // When the current turn first streamed anything (thinking, text or a call), or 0.
+        private long _turnFirstOutputTicks;
+
+        /// <summary>A turn that has streamed for this long is let finish before a user message is read.</summary>
+        internal static readonly TimeSpan DeepTurnThreshold = TimeSpan.FromSeconds(20);
+
+        public bool IsDeepInTurn
+        {
+            get
+            {
+                long first = Interlocked.Read(ref _turnFirstOutputTicks);
+                return first != 0 && TimeSpan.FromTicks(DateTime.UtcNow.Ticks - first) >= DeepTurnThreshold;
+            }
+        }
+
+        /// <summary>Each piece of the model's reasoning as it streams (the UI shows it live).</summary>
+        public Action<string>? OnReasoning { get; set; }
+
         public async Task<AgentModelReply> NextAsync(string goal, IReadOnlyList<AgentExchange> history, CancellationToken token)
         {
             _composingToolCall = false;
+            Interlocked.Exchange(ref _turnFirstOutputTicks, 0);
             if (_rebuildPending)
                 _batchedCalls.Clear();
             SyncMessages(goal, history);
@@ -277,7 +296,12 @@ namespace Malx_AI.Agent
                 var timer = System.Diagnostics.Stopwatch.StartNew();
                 long lastActivityMs = 0;
                 string? stopReason = null;
-                using IDisposable activity = StreamActivity.Use(() => Interlocked.Exchange(ref lastActivityMs, timer.ElapsedMilliseconds));
+                using IDisposable activity = StreamActivity.Use(() =>
+                {
+                    Interlocked.Exchange(ref lastActivityMs, timer.ElapsedMilliseconds);
+                    Interlocked.CompareExchange(ref _turnFirstOutputTicks, DateTime.UtcNow.Ticks, 0);
+                });
+                using IDisposable reasoningFeed = ReasoningStream.Use(delta => OnReasoning?.Invoke(delta));
                 using var watchdog = new Timer(_ =>
                 {
                     long now = timer.ElapsedMilliseconds;

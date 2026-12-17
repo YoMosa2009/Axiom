@@ -114,6 +114,13 @@ namespace Malx_AI.Agent
         /// left to finish so its work is not thrown away.
         /// </summary>
         bool IsComposingToolCall => false;
+
+        /// <summary>
+        /// True once the current turn has been streaming output (thinking or text) for a while.
+        /// A user message then waits for the turn to finish rather than throwing that work away:
+        /// a mid-run "any updates?" cancelled five minutes of thinking (owner run, 2026-12-16).
+        /// </summary>
+        bool IsDeepInTurn => false;
     }
 
     /// <summary>

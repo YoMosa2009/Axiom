@@ -595,7 +595,7 @@ namespace Malx_AI.Agent
                     bool pausedForMessage = false;
                     void PauseForMessage()
                     {
-                        if (!InterruptTurnsForMessages || model.IsComposingToolCall)
+                        if (!InterruptTurnsForMessages || model.IsComposingToolCall || model.IsDeepInTurn)
                             return;
                         pausedForMessage = true;
                         try { turn.Cancel(); } catch (ObjectDisposedException) { }

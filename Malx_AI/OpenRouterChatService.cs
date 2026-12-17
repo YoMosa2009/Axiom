@@ -2026,7 +2026,9 @@ namespace Malx_AI
 
                     // One source per stream (StreamReasoningAccumulator): providers that send
                     // "reasoning" and "reasoning_details" in alternating chunks doubled every word.
-                    reasoningBuilder.Append(reasoningSources.Add(reasoningDelta, reasoningDetailsDelta, reasoningFromContent));
+                    string newReasoning = reasoningSources.Add(reasoningDelta, reasoningDetailsDelta, reasoningFromContent);
+                    reasoningBuilder.Append(newReasoning);
+                    ReasoningStream.Report(newReasoning);
 
                     AppendStreamingToolCalls(delta, toolCallAccumulators);
                     if (onToolCallProgress != null && toolCallAccumulators.Count > 0)

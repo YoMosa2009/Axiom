@@ -365,13 +365,11 @@
                                 Height="26"
                                 Padding="8,0"
                                 Margin="0,0,5,0"
-                                ToolTip="Configure models, agent mode, and knowledge base"
+                                ToolTip="Setup: models, agent mode, and knowledge base"
+                                AutomationProperties.AutomationId="WorkplaceConfigButton"
                                 AutomationProperties.Name="Models and setup">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" LineHeight="Auto"
-                                           Foreground="{DynamicResource DarkSecondaryBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="WorkplaceConfigButtonLabel" Text="Setup" FontSize="10.5" FontWeight="Medium" LineHeight="14" VerticalAlignment="Center"/>
-                            </StackPanel>
+                            <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12.5" LineHeight="Auto"
+                                       Foreground="{DynamicResource DarkSecondaryBrush}" VerticalAlignment="Center"/>
                         </Button>
 
                         <!-- Relocated & redesigned compact System Log popup toggle next to Diff & Context -->
@@ -1145,6 +1143,20 @@
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
+                                    <!-- The user's own message: plain wrapped text, so the bubble is only as wide as the words
+                                         (the document viewer below always filled the full width, leaving an empty box). -->
+                                    <TextBox x:Name="UserMessageText" Text="{Binding Content, Mode=OneWay}" Visibility="Collapsed"
+                                             TextWrapping="Wrap" IsReadOnly="True" IsReadOnlyCaretVisible="False" Cursor="Arrow"
+                                             Background="Transparent" BorderThickness="0" Padding="0" FontSize="12.5"
+                                             FontFamily="{DynamicResource AppUiFont}" Foreground="{DynamicResource NotebookTextBrush}"
+                                             SelectionBrush="{DynamicResource PrimaryAccentBrush}" SelectionOpacity="0.3"
+                                             HorizontalAlignment="Left" AutomationProperties.AutomationId="WorkplaceUserMessageText">
+                                        <TextBox.Template>
+                                            <ControlTemplate TargetType="TextBox">
+                                                <ScrollViewer x:Name="PART_ContentHost" Focusable="False" Background="Transparent"/>
+                                            </ControlTemplate>
+                                        </TextBox.Template>
+                                    </TextBox>
                                     <FlowDocumentScrollViewer x:Name="WorkplaceCardContentText" Hyperlink.Click="WorkplaceCardContentText_HyperlinkClick"
                                                               ContextMenuOpening="WorkplaceReplyText_ContextMenuOpening"
                                                               Document="{Binding FormattedDocument}"
@@ -1312,6 +1324,8 @@
                                     <Setter TargetName="CardMetaRow" Property="Visibility" Value="Collapsed"/>
                                     <Setter TargetName="CopyWorkplaceMessageButton" Property="Visibility" Value="Collapsed"/>
                                     <Setter TargetName="RewindMessageButton" Property="Visibility" Value="Visible"/>
+                                    <Setter TargetName="WorkplaceCardContentText" Property="Visibility" Value="Collapsed"/>
+                                    <Setter TargetName="UserMessageText" Property="Visibility" Value="Visible"/>
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding Role}" Value="agent">
                                     <Setter TargetName="CardMetaRow" Property="Visibility" Value="Collapsed"/>
@@ -1356,6 +1370,11 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
+
+                <!-- Setup (models, agent mode, knowledge base) opens here like Diff, Context and Canvas.
+                     Its content is moved in from WorkplaceConfigPopup the first time it is shown. -->
+                <Border x:Name="SetupPanelHost" Grid.Row="0" Grid.RowSpan="2" Visibility="Collapsed"
+                        AutomationProperties.AutomationId="WorkplaceSetupPanel"/>
 
                 <!-- Output identity and actions. Sidebar mode buttons live in the Workplace header. -->
                 <Border x:Name="RightSidebarHeaderBorder" Grid.Row="0" Margin="2,1,2,10">
@@ -1504,7 +1523,7 @@
                                     <Border Grid.Column="1" Background="#F97316"/>
                                     <Border Grid.Column="2" Background="#10B981"/>
                                     <Border Grid.Column="3" Background="#6B7280"/>
-                                    <Border Grid.Column="4" Background="#272422"/>
+                                    <Border Grid.Column="4" Background="{DynamicResource SurfaceSunkenBrush}"/>
                                 </Grid>
                             </Border>
 

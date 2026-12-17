@@ -159,6 +159,9 @@ namespace Malx_AI
             OnPropertyChanged(nameof(IsThinkingWorking));
         }
 
+        // True after a turn's reasoning is complete: the next piece starts a new paragraph.
+        private bool _thinkingTurnClosed;
+
         /// <summary>Adds one turn's reasoning; turns are separated by a blank line.</summary>
         public void AppendThinking(string reasoning)
         {
@@ -168,7 +171,23 @@ namespace Malx_AI
             _thinkingStartedUtc ??= DateTime.UtcNow;
             IsThinkingWorking = true;
             ThinkingContent = _thinkingContent.Length == 0 ? text : _thinkingContent + "\n\n" + text;
+            _thinkingTurnClosed = true;
         }
+
+        /// <summary>Reasoning as it streams, so a long think shows progress instead of a bare timer.</summary>
+        public void AppendThinkingLive(string delta)
+        {
+            if (string.IsNullOrEmpty(delta))
+                return;
+            _thinkingStartedUtc ??= DateTime.UtcNow;
+            IsThinkingWorking = true;
+            string separator = _thinkingTurnClosed && _thinkingContent.Length > 0 ? "\n\n" : string.Empty;
+            _thinkingTurnClosed = false;
+            ThinkingContent = _thinkingContent + separator + (separator.Length > 0 ? delta.TrimStart() : delta);
+        }
+
+        /// <summary>The turn whose reasoning streamed live has ended.</summary>
+        public void CloseThinkingTurn() => _thinkingTurnClosed = true;
 
         /// <summary>Tool steps a Council or Single Model role took while this card was live.</summary>
         public List<string> ActivitySteps { get; } = new();

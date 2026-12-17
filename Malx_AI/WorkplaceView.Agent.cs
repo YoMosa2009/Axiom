@@ -1153,8 +1153,17 @@ namespace Malx_AI
             session.Narrated = narration => ShowAgentNarration(runCard, narration);
             session.Said = said => ShowAgentSaid(runCard, said);
             // A thinking model's reasoning goes into a collapsed "Thought for …" block on the card.
+            // When it streamed live (OnReasoning), the card already has it and the turn is closed.
             session.Reasoned = reasoning => Dispatcher.BeginInvoke(() =>
-                (_activeAgentRunCard ?? runCard).Card.AppendThinking(reasoning));
+            {
+                FlushLiveReasoning();
+                WorkplaceChatMessage card = (_activeAgentRunCard ?? runCard).Card;
+                if (_liveReasoningThisTurn)
+                    card.CloseThinkingTurn();
+                else
+                    card.AppendThinking(reasoning);
+                _liveReasoningThisTurn = false;
+            });
             session.MessagesDelivered = count => ShowAgentNarration(runCard, count == 1
                 ? "Read your message; adjusting the work to it while keeping the original task."
                 : $"Read your {count} messages; adjusting the work to them while keeping the original task.");
@@ -1367,6 +1376,7 @@ namespace Malx_AI
                 cloudModel.OnToolCallProgress = (toolName, chars) =>
                     ReportAgentActivityDetail(DescribeToolCallProgress(toolName, chars));
                 cloudModel.OnWaiting = message => ReportAgentActivityDetail(message);
+                cloudModel.OnReasoning = QueueLiveReasoning;
                 cloudModel.OnText = _ => NoteAgentModelResponding();
                 cloudModel.OnTokenUsageRecorded = (promptTokens, completionTokens) =>
                 {
@@ -1562,9 +1572,38 @@ namespace Malx_AI
         /// <summary>True while a Workplace run is working (the sidebar will not delete its session then).</summary>
         internal bool IsAgentRunActive => _isProcessing;
 
+        // Streamed reasoning waits here briefly and reaches the card in batches (about 3 a second).
+        private readonly System.Text.StringBuilder _liveReasoning = new();
+        private int _liveReasoningFlushQueued;
+        private volatile bool _liveReasoningThisTurn;
+
+        private void QueueLiveReasoning(string delta)
+        {
+            lock (_liveReasoning)
+                _liveReasoning.Append(delta);
+            _liveReasoningThisTurn = true;
+            if (Interlocked.Exchange(ref _liveReasoningFlushQueued, 1) == 0)
+                _ = Task.Delay(300).ContinueWith(_ => Dispatcher.BeginInvoke(FlushLiveReasoning), TaskScheduler.Default);
+        }
+
+        private void FlushLiveReasoning()
+        {
+            Interlocked.Exchange(ref _liveReasoningFlushQueued, 0);
+            string text;
+            lock (_liveReasoning)
+            {
+                text = _liveReasoning.ToString();
+                _liveReasoning.Clear();
+            }
+            if (text.Length > 0)
+                _activeAgentRunCard?.Card.AppendThinkingLive(text);
+        }
+
         private void FinishAgentRunUi()
         {
             ReportAgentActivity(null);
+            FlushLiveReasoning();
+            _liveReasoningThisTurn = false;
             foreach (WorkplaceChatMessage card in _chatCards.Where(c => c.IsThinkingWorking).ToList())
                 card.IsThinkingWorking = false;
             HideAgentApprovalBar();

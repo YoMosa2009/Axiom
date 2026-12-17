@@ -1229,7 +1229,7 @@
                                          HorizontalScrollBarVisibility="Auto"
                                          VerticalScrollBarVisibility="Auto"/>
                                 <StackPanel x:Name="NormalProjectCanvasEmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="280" Margin="24">
-                                    <Border Width="46" Height="46" CornerRadius="12" Background="#262321" BorderBrush="#3A3632" BorderThickness="1" HorizontalAlignment="Center" Margin="0,0,0,14">
+                                    <Border Width="46" Height="46" CornerRadius="12" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" HorizontalAlignment="Center" Margin="0,0,0,14">
                                         <TextBlock Text="&#x25C7;" FontSize="23" Foreground="{DynamicResource PrimaryAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <TextBlock Text="Project Canvas is ready" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource NotebookTextBrush}" HorizontalAlignment="Center"/>
@@ -1564,6 +1564,9 @@
                                                                            HorizontalAlignment="Stretch"
                                                                            Visibility="Collapsed"/>
                                                 <WrapPanel x:Name="ActionButtonPanel" HorizontalAlignment="Right" Margin="0,6,0,0" Visibility="Collapsed">
+                                                    <!-- The model's name sits quietly with the actions; the answer itself is just text. -->
+                                                    <TextBlock x:Name="ActionModelLabel" Text="{Binding ModelLabel}" FontSize="10" Visibility="Collapsed"
+                                                               Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                                                     <Button x:Name="EditResendActionButton" Click="EditResendMessage_Click" Tag="{Binding}" Style="{StaticResource MessageActionIconButtonStyle}" ToolTip="Edit &amp; Resend" AutomationProperties.Name="Edit &amp; Resend" Visibility="Collapsed">
                                                         <Path Style="{StaticResource MessageActionIconPathStyle}" Data="M10.8,2.7 L13.3,5.2 L5.6,12.9 L2.6,13.4 L3.1,10.4 Z M9.2,4.3 L11.7,6.8"/>
                                                     </Button>
@@ -1605,8 +1608,9 @@
                                                 <Setter TargetName="BubbleBorder" Property="Background" Value="Transparent"/>
                                                 <Setter TargetName="BubbleBorder" Property="BorderBrush" Value="Transparent"/>
                                                 <Setter TargetName="BubbleBorder" Property="BorderThickness" Value="0"/>
-                                                <Setter TargetName="ModelLabelBlock" Property="Visibility" Value="Visible"/>
                                                 <Setter TargetName="ActionButtonPanel" Property="Visibility" Value="Visible"/>
+                                                <Setter TargetName="ActionButtonPanel" Property="HorizontalAlignment" Value="Left"/>
+                                                <Setter TargetName="ActionModelLabel" Property="Visibility" Value="Visible"/>
                                                 <Setter TargetName="RegenerateActionButton" Property="Visibility" Value="Visible"/>
                                             </DataTrigger>
                                             <DataTrigger Binding="{Binding ShouldShowGenerationStatus}" Value="True">
@@ -1625,16 +1629,6 @@
                                                      <Condition Binding="{Binding Role}" Value="assistant"/>
                                                      <Condition Binding="{Binding IsStreaming}" Value="False"/>
                                                     <Condition Binding="{Binding PreferPlainTextRendering}" Value="False"/>
-                                                    <Condition Binding="{Binding SupportsRichRendering}" Value="True"/>
-                                                    <Condition Binding="{Binding HasCodeBlocks}" Value="False"/>
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter TargetName="BubbleText" Property="Visibility" Value="Collapsed"/>
-                                                <Setter TargetName="RenderedBubble" Property="Visibility" Value="Visible"/>
-                                                <Setter TargetName="RenderedBubble" Property="IsHtmlRenderingEnabled" Value="True"/>
-                                            </MultiDataTrigger>
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding Role}" Value="user"/>
                                                     <Condition Binding="{Binding SupportsRichRendering}" Value="True"/>
                                                     <Condition Binding="{Binding HasCodeBlocks}" Value="False"/>
                                                 </MultiDataTrigger.Conditions>
@@ -3221,7 +3215,7 @@
         <Border x:Name="UpdateBannerBorder" Grid.Row="0" Grid.RowSpan="2" Grid.ColumnSpan="2"
                 Panel.ZIndex="9000" VerticalAlignment="Top" HorizontalAlignment="Center"
                 Margin="0,56,0,0" Visibility="Collapsed" Opacity="0"
-                Background="#26231F" BorderBrush="{DynamicResource PrimaryAccentBrush}" BorderThickness="1" CornerRadius="12"
+                Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource PrimaryAccentBrush}" BorderThickness="1" CornerRadius="12"
                 Padding="16,10">
             <Border.RenderTransform>
                 <TranslateTransform Y="-24"/>

@@ -39,6 +39,37 @@ namespace Malx_AI
     }
 
     /// <summary>
+    /// Lets a caller watch a streamed reply's reasoning as it arrives, so a model that thinks for
+    /// minutes shows its thinking live instead of a bare "Thinking 280s" (owner run, 2026-12-16:
+    /// a 5-minute thinking turn looked stalled and was stopped).
+    /// </summary>
+    internal static class ReasoningStream
+    {
+        private static readonly AsyncLocal<Action<string>?> Listener = new();
+
+        public static IDisposable Use(Action<string> onReasoning)
+        {
+            Action<string>? previous = Listener.Value;
+            Listener.Value = onReasoning;
+            return new Restore(previous);
+        }
+
+        /// <summary>Called by the transport with each new piece of reasoning.</summary>
+        public static void Report(string delta)
+        {
+            if (string.IsNullOrEmpty(delta))
+                return;
+            try { Listener.Value?.Invoke(delta); }
+            catch { /* a listener failure must never break the stream */ }
+        }
+
+        private sealed class Restore(Action<string>? previous) : IDisposable
+        {
+            public void Dispose() => Listener.Value = previous;
+        }
+    }
+
+    /// <summary>
     /// How long an agent turn may run. A turn is stopped when the model has been silent for
     /// <see cref="Idle"/> (nothing streamed, which on servers that hide thinking or send a tool
     /// call only when complete also covers the wait for the first chunk), or after

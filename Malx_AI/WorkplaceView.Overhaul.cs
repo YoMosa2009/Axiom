@@ -21,7 +21,8 @@ namespace Malx_AI
     {
         Diff,
         Context,
-        Canvas
+        Canvas,
+        Setup
     }
 
     public partial class WorkplaceView
@@ -459,15 +460,32 @@ namespace Malx_AI
 
         private void WorkplaceConfigButton_Click(object sender, RoutedEventArgs e)
         {
-            if (WorkplaceConfigPopup != null)
+            bool opening = !(_rightSidebarTab == WorkplaceRightSidebarTab.Setup && _isProjectCanvasShown);
+            if (opening && !_isProcessing)
             {
-                if (!WorkplaceConfigPopup.IsOpen && !_isProcessing)
-                {
-                    LoadCustomEndpointForWorkplace();
-                    RefreshWorkplaceCloudModeUi();
-                }
-                WorkplaceConfigPopup.IsOpen = !WorkplaceConfigPopup.IsOpen;
+                LoadCustomEndpointForWorkplace();
+                RefreshWorkplaceCloudModeUi();
             }
+            ShowRightSidebarTab(WorkplaceRightSidebarTab.Setup, toggleOffIfSame: true);
+        }
+
+        /// <summary>
+        /// Moves Setup's content out of its old popup into the right-hand panel, once. The content
+        /// keeps its names and handlers; only its frame changes (no fixed popup size or shadow).
+        /// </summary>
+        private void EnsureSetupPanelHosted()
+        {
+            if (SetupPanelHost.Child != null || WorkplaceConfigPopup?.Child is not Border frame)
+                return;
+            WorkplaceConfigPopup.IsOpen = false;
+            WorkplaceConfigPopup.Child = null;
+            frame.Width = double.NaN;
+            frame.MaxHeight = double.PositiveInfinity;
+            frame.BorderThickness = new Thickness(0);
+            frame.CornerRadius = new CornerRadius(0);
+            frame.Background = Brushes.Transparent;
+            frame.Effect = null;
+            SetupPanelHost.Child = frame;
         }
 
         private void WorkplaceSessionTitleButton_Click(object sender, RoutedEventArgs e)
@@ -592,6 +610,8 @@ namespace Malx_AI
             if (!_isProjectCanvasShown)
                 ToggleProjectCanvas();
 
+            if (tab == WorkplaceRightSidebarTab.Setup)
+                EnsureSetupPanelHosted();
             if (tab == WorkplaceRightSidebarTab.Diff)
                 RefreshRightSidebarDiffView();
             else if (tab == WorkplaceRightSidebarTab.Context)
@@ -604,11 +624,13 @@ namespace Malx_AI
         private void ApplyRightSidebarTabVisibility()
         {
             bool isContext = _rightSidebarTab == WorkplaceRightSidebarTab.Context;
+            bool isSetup = _rightSidebarTab == WorkplaceRightSidebarTab.Setup;
             Visibility contextVisibility = isContext ? Visibility.Visible : Visibility.Collapsed;
             bool contextChanged = ContextEnvironmentPanel.Visibility != contextVisibility;
-            RightSidebarHeaderBorder.Visibility = isContext ? Visibility.Collapsed : Visibility.Visible;
+            RightSidebarHeaderBorder.Visibility = isContext || isSetup ? Visibility.Collapsed : Visibility.Visible;
             ContextEnvironmentPanel.Visibility = contextVisibility;
-            CodeOutputPanel.Visibility = isContext ? Visibility.Collapsed : Visibility.Visible;
+            CodeOutputPanel.Visibility = isContext || isSetup ? Visibility.Collapsed : Visibility.Visible;
+            SetupPanelHost.Visibility = isSetup ? Visibility.Visible : Visibility.Collapsed;
             if (contextChanged && _isProjectCanvasShown && ProjectCanvasPane.Visibility == Visibility.Visible)
             {
                 ProjectCanvasPane.BeginAnimation(WidthProperty, null);
@@ -626,6 +648,7 @@ namespace Malx_AI
             SetSidebarButtonActive(WorkplaceDiffSidebarButton, panelOpen && _rightSidebarTab == WorkplaceRightSidebarTab.Diff);
             SetSidebarButtonActive(WorkplaceContextSidebarButton, panelOpen && _rightSidebarTab == WorkplaceRightSidebarTab.Context);
             SetSidebarButtonActive(WorkplaceCanvasSidebarButton, panelOpen && _rightSidebarTab == WorkplaceRightSidebarTab.Canvas);
+            SetSidebarButtonActive(WorkplaceConfigButton, panelOpen && _rightSidebarTab == WorkplaceRightSidebarTab.Setup);
         }
 
         private void SetSidebarButtonActive(Button? btn, bool active)

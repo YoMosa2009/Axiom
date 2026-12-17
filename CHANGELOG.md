@@ -31,7 +31,10 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
   new pointer and a glow around the screen, in your theme's colour, show when Axiom is in control.
 - **Workplace chat reads like a conversation.** The model's answers are plain text in your theme's colours, with
   no bubble; the time and Copy show when you hover. When the model returns its reasoning, a collapsed "Thought for
-  …" row above the answer opens to show it.
+  …" row above the answer opens to show it. Normal Chat answers are plain text too, and your own messages are
+  only as wide as what you typed. While the model thinks, its thinking fills in live instead of a bare timer.
+- **Setup in the side panel.** Workplace's Setup is now a gear icon, and it opens in the right-hand panel alongside
+  Diff, Context and Project Canvas instead of a pop-up.
 - **Talk to @ComputerUse.** Turn on the mic in the Computer Use panel and speak while it works: give updates,
   add tasks or ask questions. Questions get a spoken answer, "stop" ends the run, and tasks you add run next
   instead of being dropped. After a task it keeps listening for a few minutes for the next one. Uses Axiom's
@@ -82,6 +85,8 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
 ### Fixed
 
 - The "Working" timer in Workplace no longer keeps counting after an @ComputerUse run ends.
+- A message sent while a Workplace step has been working for a while (such as "any updates?") no longer throws that
+  step away and makes the model start over. The step finishes and your message is read right after.
 - **Workplace reads the files you give it, wherever they are.** In a chat tied to a project folder, files you
   attach, and files or folders you name by full path in your message, can now be read even when they're in
   another folder or on another drive. The agent can read them but not change them.
