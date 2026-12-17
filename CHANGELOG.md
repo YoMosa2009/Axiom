@@ -37,7 +37,7 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
   right-hand panel alongside Diff, Context and Project Canvas instead of a pop-up. It is laid out as one quiet list:
   labels on the left, controls on the right, a switch for Computer Agent, a Manual/Auto toggle, and a drop area for
   knowledge files.
-- **A narrower conversation.** Workplace's conversation and the chat boxes are capped at a comfortable reading width,
+- **A narrower conversation.** Workplace's conversation (700 px) and the chat boxes are capped at a comfortable reading width,
   so your messages and the model's answers no longer sit far apart on wide windows.
 - **Talk to @ComputerUse.** Turn on the mic in the Computer Use panel and speak while it works: give updates,
   add tasks or ask questions. Questions get a spoken answer, "stop" ends the run, and tasks you add run next

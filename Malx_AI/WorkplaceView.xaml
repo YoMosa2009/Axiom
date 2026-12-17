@@ -683,12 +683,12 @@
             <!-- Composer: one flat card (no box-in-a-box) with a tighter radius. Prompt on top,
                  tool toggles on the left of the control row, Stop/Run on the right. Run status
                  lives in the header (Relay line + context meters), not in here. -->
-            <StackPanel DockPanel.Dock="Bottom" Margin="24,6,24,14" Width="{Binding ActualWidth, ElementName=WorkplaceConversationLane}" MaxWidth="800" HorizontalAlignment="Center">
+            <StackPanel DockPanel.Dock="Bottom" Margin="24,6,24,14" Width="{Binding ActualWidth, ElementName=WorkplaceConversationLane}" MaxWidth="700" HorizontalAlignment="Center">
                 <Button x:Name="ComputerUseContextButton" Content="Computer Use · follow-ups stay on the desktop   ×" Visibility="Collapsed"
                         Click="ComputerUseContextButton_Click" HorizontalAlignment="Left" Margin="0,0,0,5" Padding="8,3"
                         FontSize="10" Style="{StaticResource SubtleButtonStyle}" ToolTip="Return to Agent Access"/>
                 <Border x:Name="InputAreaContainer" CornerRadius="12" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" Padding="8,6" Background="{DynamicResource NotebookSurfaceBrush}"
-                        MaxWidth="800" HorizontalAlignment="Stretch"
+                        MaxWidth="700" HorizontalAlignment="Stretch"
                         AllowDrop="True" PreviewDragOver="InputAreaContainer_PreviewDragOver" PreviewDrop="InputAreaContainer_PreviewDrop">
                     <StackPanel>
                         <!-- Attachment preview tray: thumbnail chips for the files loaded into this
@@ -1151,7 +1151,7 @@
 
             <!-- Chat display (fills remaining space — shows only user/architect/builder/critic/sandbox) -->
             <ScrollViewer x:Name="ChatScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="{DynamicResource NotebookBackgroundBrush}" Padding="24,14" PreviewMouseWheel="ChatScrollViewer_PreviewMouseWheel">
-                <StackPanel x:Name="WorkplaceConversationLane" MaxWidth="800" HorizontalAlignment="Stretch">
+                <StackPanel x:Name="WorkplaceConversationLane" MaxWidth="700" HorizontalAlignment="Stretch">
                 <Button x:Name="ShowEarlierWorkplaceMessagesButton"
                         Content="Show earlier messages"
                         Click="ShowEarlierWorkplaceMessages_Click"
@@ -1167,8 +1167,8 @@
                         <DataTemplate>
                             <!-- The model's output is plain text on the chat background, in the theme's colours (no bubble);
                                  the user's own message keeps a compact right-aligned bubble. -->
-                            <Border x:Name="CardShell" Margin="4,6,20,6" Padding="4,6,4,4" CornerRadius="12"
-                                    HorizontalAlignment="Stretch" MinWidth="0" MaxWidth="800"
+                            <Border x:Name="CardShell" Margin="4,3,20,3" Padding="4,4,4,0" CornerRadius="12"
+                                    HorizontalAlignment="Stretch" MinWidth="0" MaxWidth="700"
                                     Background="Transparent" BorderBrush="Transparent" BorderThickness="0">
                                 <StackPanel>
                                     <!-- A compaction divider: the run paused to shorten its context and carries on. -->
@@ -1418,13 +1418,13 @@
                                         Visibility="{Binding HasFileChanges, Converter={StaticResource BooleanToVisibilityConverter}}"
                                         ReviewRequested="CompletedChanges_Review" UndoRequested="CompletedChanges_Undo" FileReviewRequested="CompletedChanges_ReviewFile"/>
                                     <!-- The model's output has no header: its time and Copy show here on hover. -->
-                                    <StackPanel x:Name="HoverActionsRow" Orientation="Horizontal" Margin="0,6,0,0" Opacity="0"
+                                    <StackPanel x:Name="HoverActionsRow" Orientation="Horizontal" Margin="0,1,0,0" Height="18" Opacity="0"
                                                 Visibility="Collapsed">
                                         <TextBlock Text="{Binding ModelLabel}" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
                                                    VerticalAlignment="Center" Margin="0,0,8,0" TextTrimming="CharacterEllipsis" MaxWidth="320"/>
                                         <TextBlock Text="{Binding TimestampLabel}" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}"
                                                    VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                        <Button Content="Copy" Click="CopyWorkplaceMessage_Click" Tag="{Binding}" FontSize="9.5" Padding="8,2"
+                                        <Button Content="Copy" Click="CopyWorkplaceMessage_Click" Tag="{Binding}" FontSize="9.5" Padding="8,0" Height="18"
                                                 Style="{StaticResource SubtleButtonStyle}" VerticalAlignment="Center"
                                                 AutomationProperties.Name="Copy this answer"/>
                                     </StackPanel>
