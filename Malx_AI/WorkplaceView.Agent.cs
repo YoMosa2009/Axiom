@@ -46,7 +46,8 @@ namespace Malx_AI
         {
             try
             {
-                _agentEnabled = ReadAgentFlag(AgentEnabledKey);
+                // Workplace is the agent: there is no off switch. Scope and approval live in the + menu.
+                _agentEnabled = true;
                 _agentScopeEntireComputer = ReadAgentFlag(AgentScopeAllKey);
                 _agentScopeFolder = AgentSettings.Read(AgentScopeFolderKey) ?? string.Empty;
                 string? storedApproval = AgentSettings.Read(AgentApprovalModeKey);

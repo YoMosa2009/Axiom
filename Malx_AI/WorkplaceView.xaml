@@ -44,10 +44,12 @@
             <ColumnDefinition x:Name="CanvasColumn" Width="Auto"/>
         </Grid.ColumnDefinitions>
 
-        <!-- Configuration Popup (relocated from crowded left sidebar to keep Workplace clean like Image 13) -->
+        <!-- Former Setup panel. It is never opened: the model picker, the + menu (scope, approval, attach) and
+             the always-on Computer Agent cover everything it held. Its named controls stay for the code that
+             still updates them. -->
         <Popup x:Name="WorkplaceConfigPopup"
                Placement="Bottom"
-               PlacementTarget="{Binding ElementName=WorkplaceConfigButton}"
+               PlacementTarget="{Binding ElementName=WorkplaceHeaderActions}"
                StaysOpen="False"
                AllowsTransparency="True"
                PopupAnimation="Fade"
@@ -574,20 +576,6 @@
                                 </Grid>
                             </Border>
                         </Popup>
-
-                        <!-- Setup opens in the right-hand panel, like Diff, Context and Canvas. -->
-                        <Button x:Name="WorkplaceConfigButton"
-                                Click="WorkplaceConfigButton_Click"
-                                Style="{StaticResource PanelToggleButtonStyle}"
-                                Width="26" Height="26"
-                                Margin="0,0,5,0"
-                                ToolTip="Setup: models, agent mode, and knowledge base"
-                                AutomationProperties.AutomationId="WorkplaceConfigButton"
-                                AutomationProperties.Name="Models and setup">
-                            <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12.5" LineHeight="Auto"
-                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Button>
 
                         <!-- Image 1 attached button: Square with + / - diff viewer toggle -->
                         <Button x:Name="WorkplaceDiffSidebarButton"
@@ -1520,11 +1508,6 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
-
-                <!-- Setup (models, agent mode, knowledge base) opens here like Diff, Context and Canvas.
-                     Its content is moved in from WorkplaceConfigPopup the first time it is shown. -->
-                <Border x:Name="SetupPanelHost" Grid.Row="0" Grid.RowSpan="2" Visibility="Collapsed"
-                        AutomationProperties.AutomationId="WorkplaceSetupPanel"/>
 
                 <!-- Output identity and actions. Sidebar mode buttons live in the Workplace header. -->
                 <Border x:Name="RightSidebarHeaderBorder" Grid.Row="0" Margin="2,1,2,10">

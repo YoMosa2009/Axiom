@@ -2641,8 +2641,6 @@ namespace Malx_AI
         private const double ProjectCanvasExpandedWidthRatio = 0.30;
         private const double ProjectCanvasMinWidth = 290;
         private const double SessionContextPaneWidth = 260;
-        // Setup's cards and controls are laid out for a narrow column; wider only stretches them.
-        private const double SetupPaneWidth = 320;
         private const int ContextCompressionThreshold = 3000;
         private const double AvgCharsPerToken = 4.0;
         private readonly List<(string Role, string Content)> _chatHistory = new();
@@ -3581,8 +3579,6 @@ namespace Malx_AI
         {
             if (_rightSidebarTab == WorkplaceRightSidebarTab.Context)
                 return SessionContextPaneWidth;
-            if (_rightSidebarTab == WorkplaceRightSidebarTab.Setup)
-                return SetupPaneWidth;
 
             double viewportWidth = ActualWidth > 0 ? ActualWidth : 1600;
             if (_projectCanvasWide)

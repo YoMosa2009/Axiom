@@ -33,10 +33,9 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
   no bubble; the time and Copy show when you hover. When the model returns its reasoning, a collapsed "Thought for
   …" row above the answer opens to show it. Normal Chat answers are plain text too, and your own messages are
   only as wide as what you typed. While the model thinks, its thinking fills in live instead of a bare timer.
-- **Setup in the side panel.** Workplace's Setup is now a gear icon beside System Log, and it opens in a narrow
-  right-hand panel alongside Diff, Context and Project Canvas instead of a pop-up. It is laid out as one quiet list:
-  labels on the left, controls on the right, a switch for Computer Agent, a Manual/Auto toggle, and a drop area for
-  knowledge files.
+- **No more Setup panel in Workplace.** Workplace always works as the agent, so the Computer Agent on/off switch is
+  gone. Choose the model from the list at the top (including a local model file), and the folder, approval and
+  attachments from the + menu.
 - **A narrower conversation.** Workplace's conversation (700 px) and the chat boxes are capped at a comfortable reading width,
   so your messages and the model's answers no longer sit far apart on wide windows.
 - **Talk to @ComputerUse.** Turn on the mic in the Computer Use panel and speak while it works: give updates,
