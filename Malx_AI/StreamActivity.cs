@@ -92,8 +92,23 @@ namespace Malx_AI
                 EffortLevel.ExtraHigh => TimeSpan.FromMinutes(20),
                 _ => TimeSpan.FromMinutes(25)
             };
-            return new AgentTurnLimits(idle, total);
+            // How much a turn may think before acting. Some self-hosted models think regardless of
+            // the thinking switch; one spent 7.5 minutes (28,000 characters) designing a wind-tunnel
+            // simulator at Medium, hit the output limit with no tool call, and started over (owner
+            // run, 2026-12-17). Past this budget the turn is stopped and the model is told to act.
+            int thinkingChars = effort switch
+            {
+                EffortLevel.Light => 6_000,
+                EffortLevel.Medium => 12_000,
+                EffortLevel.High => 20_000,
+                EffortLevel.ExtraHigh => 30_000,
+                _ => 0
+            };
+            return new AgentTurnLimits(idle, total) { ThinkingChars = thinkingChars };
         }
+
+        /// <summary>Characters of reasoning a turn may stream before it must act; 0 for no limit.</summary>
+        public int ThinkingChars { get; init; }
 
         /// <summary>Plain wording for the run card and the chat when a turn is stopped.</summary>
         public static string Describe(TimeSpan span)

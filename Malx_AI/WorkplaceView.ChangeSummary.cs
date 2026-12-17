@@ -60,7 +60,7 @@ public partial class WorkplaceView
                 OpenFileInProjectCanvas(latest.FilePath, latest.InlineContent, showSidebar: false);
             }
             RequestWorkspaceStateSave();
-            ChatScrollViewer?.ScrollToEnd();
+            FollowChatToEnd();
         }
         catch (Exception ex) { await BackendLogService.LogErrorAsync("Workplace.ChangeSummary", ex); }
     }

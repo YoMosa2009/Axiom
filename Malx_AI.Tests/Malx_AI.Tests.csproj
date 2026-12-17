@@ -148,6 +148,7 @@
     <Compile Include="..\Malx_AI\EffortPolicy.cs" Link="Production\EffortPolicy.cs" />
     <Compile Include="..\Malx_AI\NativeReasoning.cs" Link="Production\NativeReasoning.cs" />
     <Compile Include="..\Malx_AI\StreamActivity.cs" Link="Production\StreamActivity.cs" />
+    <Compile Include="..\Malx_AI\ChatFollowRule.cs" Link="Production\ChatFollowRule.cs" />
     <Compile Include="..\Malx_AI\EffortQualityChecks.cs" Link="Production\EffortQualityChecks.cs" />
     <Compile Include="..\Malx_AI\ReplyContextAttachment.cs" Link="Production\ReplyContextAttachment.cs" />
     <Compile Include="..\Malx_AI\SidebarHistoryGroups.cs" Link="Production\SidebarHistoryGroups.cs" />

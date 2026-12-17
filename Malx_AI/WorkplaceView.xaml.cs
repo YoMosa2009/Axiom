@@ -426,7 +426,7 @@ namespace Malx_AI
                     _chatCards.Add(streamingCard);
                     _streamingCouncilCards[roleKey] = streamingCard;
                     _toolStepCard = streamingCard;
-                    ChatScrollViewer?.ScrollToEnd();
+                    FollowChatToEnd();
                 }, DispatcherPriority.Background);
             }
 
@@ -682,7 +682,7 @@ namespace Malx_AI
                         _ = Dispatcher.InvokeAsync(() =>
                         {
                             streamingCard.Content = preview;
-                            ChatScrollViewer?.ScrollToEnd();
+                            FollowChatToEnd();
                         }, DispatcherPriority.Background);
                     },
                     token,
@@ -837,7 +837,7 @@ namespace Malx_AI
                         _ = Dispatcher.InvokeAsync(() =>
                         {
                             streamingCard.Content = preview;
-                            ChatScrollViewer?.ScrollToEnd();
+                            FollowChatToEnd();
                         }, DispatcherPriority.Background);
                     },
                     token,
@@ -883,7 +883,7 @@ namespace Malx_AI
             await Dispatcher.InvokeAsync(() =>
             {
                 streamingCard.Content = WorkplaceRunSteps.AppendStepsFooter(cardContent, streamingCard.ActivitySteps);
-                ChatScrollViewer?.ScrollToEnd();
+                FollowChatToEnd();
             }, DispatcherPriority.Background);
             UpdateAgenticPauseStatus(string.Empty);
 
@@ -2182,6 +2182,7 @@ namespace Malx_AI
             {
                 _renderedWorkplaceMessageLimit = WorkplaceRenderedHistoryWindow.PageSize;
                 _chatCards.Clear();
+                Dispatcher.InvokeAsync(ResumeChatFollow, DispatcherPriority.Background);
                 _systemNotifications.Clear();
                 _chatHistory.Clear();
                 _documents.Clear();
@@ -2247,6 +2248,7 @@ namespace Malx_AI
         {
             _renderedWorkplaceMessageLimit = WorkplaceRenderedHistoryWindow.PageSize;
             _chatCards.Clear();
+            Dispatcher.InvokeAsync(ResumeChatFollow, DispatcherPriority.Background);
             _systemNotifications.Clear();
             foreach (var msg in (snapshot.ChatCards ?? []).TakeLast(120))
             {
@@ -3172,6 +3174,7 @@ namespace Malx_AI
         public WorkplaceView()
         {
             InitializeComponent();
+            _chatScrollFollower = new ChatScrollFollower(ChatScrollViewer);
             _dictation = new DictationController(WorkplaceMicButton,
                 () => QueryInput.Text,
                 text => { QueryInput.Text = text; QueryInput.CaretOffset = text.Length; },
@@ -3679,10 +3682,20 @@ namespace Malx_AI
             }, DispatcherPriority.Loaded);
         }
 
+        private ChatScrollFollower? _chatScrollFollower;
+
+        /// <summary>Keeps the newest text in view, unless the reader scrolled up to read.</summary>
+        private void FollowChatToEnd() => _chatScrollFollower?.FollowIfFollowing();
+
+        /// <summary>A message was sent or a session opened: jump to the end and follow again.</summary>
+        private void ResumeChatFollow() => _chatScrollFollower?.Resume();
+
         private void ChatScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
         {
             if (sender is not ScrollViewer scrollViewer)
                 return;
+
+            _chatScrollFollower?.NoteWheel(e.Delta);
 
             double nextOffset = scrollViewer.VerticalOffset - (e.Delta / 3.0);
             nextOffset = Math.Max(0, Math.Min(nextOffset, scrollViewer.ScrollableHeight));
@@ -11829,7 +11842,7 @@ namespace Malx_AI
             _councilUpdates.Post(text);
             AppendVisibleNotice("Got it. Your message joins the next step of this run.");
             LogActivity("Workplace: message queued for the running council.");
-            ChatScrollViewer?.ScrollToEnd();
+            FollowChatToEnd();
             return true;
         }
 
@@ -14459,7 +14472,7 @@ namespace Malx_AI
                 string finishedRole = runContext.RevisionTriggered ? "Builder revision finished." : "Builder finished.";
                 string issueLabel = criticFindings == 1 ? "issue" : "issues";
                 CouncilRunFinished?.Invoke($"{finishedRole} Critic: {criticFindings} {issueLabel} found.");
-                ChatScrollViewer.ScrollToEnd();
+                FollowChatToEnd();
             }
             catch (OperationCanceledException)
             {
@@ -16994,7 +17007,7 @@ namespace Malx_AI
                     _chatCards.Add(liveCard);
                     _streamingCouncilCards[liveRoleKey] = liveCard;
                     _toolStepCard = liveCard;
-                    ChatScrollViewer?.ScrollToEnd();
+                    FollowChatToEnd();
                 }, DispatcherPriority.Background);
             }
 
@@ -18972,7 +18985,7 @@ namespace Malx_AI
                 _streamingCouncilCards.Remove(role);
                 if (ReferenceEquals(_toolStepCard, streamCard))
                     _toolStepCard = null;
-                Dispatcher.InvokeAsync(() => ChatScrollViewer?.ScrollToEnd(), DispatcherPriority.Background);
+                Dispatcher.InvokeAsync(FollowChatToEnd, DispatcherPriority.Background);
                 UpdateWorkplaceTokenUsageIndicator();
                 RequestWorkspaceStateSave();
                 return;
@@ -19010,7 +19023,8 @@ namespace Malx_AI
             else
             {
                 _chatCards.Add(message);
-                Dispatcher.InvokeAsync(() => ChatScrollViewer?.ScrollToEnd(), System.Windows.Threading.DispatcherPriority.Background);
+                Dispatcher.InvokeAsync(string.Equals(role, "user", StringComparison.OrdinalIgnoreCase) ? ResumeChatFollow : FollowChatToEnd,
+                    System.Windows.Threading.DispatcherPriority.Background);
             }
 
             UpdateWorkplaceTokenUsageIndicator();
@@ -20515,7 +20529,7 @@ namespace Malx_AI
             LogActivity($"Manual sandbox run: {lang}");
             string result = await ExecuteCodeSandboxAsync(code, lang);
             AppendChat("sandbox", $"{lang} output:\n{result}");
-            ChatScrollViewer.ScrollToEnd();
+            FollowChatToEnd();
         }
 
         private static string ExtractCodeBlock(string content, string language)

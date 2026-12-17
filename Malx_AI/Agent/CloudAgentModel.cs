@@ -301,7 +301,25 @@ namespace Malx_AI.Agent
                     Interlocked.Exchange(ref lastActivityMs, timer.ElapsedMilliseconds);
                     Interlocked.CompareExchange(ref _turnFirstOutputTicks, DateTime.UtcNow.Ticks, 0);
                 });
-                using IDisposable reasoningFeed = ReasoningStream.Use(delta => OnReasoning?.Invoke(delta));
+                long reasoningChars = 0;
+                bool overthought = false;
+                var planHead = new System.Text.StringBuilder();
+                using IDisposable reasoningFeed = ReasoningStream.Use(delta =>
+                {
+                    OnReasoning?.Invoke(delta);
+                    lock (planHead)
+                    {
+                        if (planHead.Length < OverthinkPlanChars)
+                            planHead.Append(delta);
+                    }
+                    long total = Interlocked.Add(ref reasoningChars, delta.Length);
+                    if (Limits.ThinkingChars > 0 && total > Limits.ThinkingChars && !_composingToolCall && !overthought)
+                    {
+                        overthought = true;
+                        stopReason = $"thought for {total:N0} characters without acting";
+                        try { deadline.Cancel(); } catch (ObjectDisposedException) { }
+                    }
+                });
                 using var watchdog = new Timer(_ =>
                 {
                     long now = timer.ElapsedMilliseconds;
@@ -317,6 +335,23 @@ namespace Malx_AI.Agent
                 {
                     response = await SendWithRetryAsync(deadline.Token).ConfigureAwait(false);
                     _consecutiveTimeouts = 0;
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested && overthought)
+                {
+                    // Not a slow server: the model planned and never acted. Its plan so far is handed
+                    // back so the next turn starts from it instead of thinking it all through again.
+                    if (++_consecutiveOverthinks >= MaxConsecutiveOverthinks)
+                    {
+                        _consecutiveOverthinks = 0;
+                        throw new AgentStalledException(
+                            "The model kept planning without taking a step, so this run paused. "
+                            + "Send \"continue\" to try again, or ask for a smaller first step.");
+                    }
+                    OnWaiting?.Invoke("Planning ran long - asking the model to start");
+                    string plan;
+                    lock (planHead)
+                        plan = planHead.ToString();
+                    return AgentModelReply.Malformed(OverthinkGuidance(plan));
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested)
                 {
@@ -346,6 +381,21 @@ namespace Malx_AI.Agent
             }
             if (response == null)
             {
+                // Only reasoning came back (the output limit ran out mid-thought). Retrying the same
+                // request repeats the whole think; hand the plan back and ask for the first step.
+                if (_lastTurnReasoningOnly is { Length: > 0 } reasoningOnly)
+                {
+                    _lastTurnReasoningOnly = null;
+                    if (++_consecutiveOverthinks >= MaxConsecutiveOverthinks)
+                    {
+                        _consecutiveOverthinks = 0;
+                        throw new AgentStalledException(
+                            "The model kept planning without taking a step, so this run paused. "
+                            + "Send \"continue\" to try again, or ask for a smaller first step.");
+                    }
+                    return AgentModelReply.Malformed(OverthinkGuidance(reasoningOnly));
+                }
+
                 if (_lastTurnWasTruncatedToolCall)
                     return AgentModelReply.Malformed(TruncatedToolCallGuidance(null));
 
@@ -362,6 +412,7 @@ namespace Malx_AI.Agent
                     "The model returned nothing usable after several attempts. Try the request again.");
             }
 
+            _consecutiveOverthinks = 0;
             OpenRouterToolCall? toolCall = response.ToolCalls?.FirstOrDefault();
             if (toolCall == null)
             {
@@ -418,6 +469,26 @@ namespace Malx_AI.Agent
         private int _consecutiveTimeouts;
 
         /// <summary>What the model is told after a step was stopped for taking too long.</summary>
+        private const int MaxConsecutiveOverthinks = 3;
+        private int _consecutiveOverthinks;
+        private string? _lastTurnReasoningOnly;
+
+        /// <summary>How much of a stopped turn's plan is handed back to the model.</summary>
+        internal const int OverthinkPlanChars = 2_500;
+
+        /// <summary>What the model is told after it planned at length without calling a tool.</summary>
+        internal static string OverthinkGuidance(string plan)
+        {
+            string head = (plan ?? string.Empty).Trim();
+            if (head.Length > OverthinkPlanChars)
+                head = head[..OverthinkPlanChars].TrimEnd() + " …";
+            return "You spent this step planning and did not call a tool, so nothing happened yet. "
+                + "Do not plan again. Take the first concrete step now with a tool call (for a new app: create "
+                + "the folder and write the first file; a large file goes in parts, write_file for the first "
+                + "~150 lines, then append_file). Keep the design simple and improve it in later steps."
+                + (head.Length > 0 ? "\n\nYour plan so far:\n" + head : string.Empty);
+        }
+
         internal static string SlowTurnGuidance(string reason)
             => $"Your last step {reason} and was stopped before it finished, so that tool call did not run. "
                 + "Continue the task with a smaller step: write a large file in parts (write_file for the first "
@@ -440,6 +511,7 @@ namespace Malx_AI.Agent
         {
             Exception? lastFailure = null;
             _lastTurnWasTruncatedToolCall = false;
+            _lastTurnReasoningOnly = null;
             _lastTurnWasRateLimited = false;
 
             for (int attempt = 0; attempt < MaxAttempts; attempt++)
@@ -481,6 +553,11 @@ namespace Malx_AI.Agent
                     _lastTurnWasRateLimited = false;
                     bool hasToolCall = response.ToolCalls?.Count > 0;
                     bool hasText = !string.IsNullOrWhiteSpace(response.Text);
+                    if (!hasToolCall && !hasText && response.Reasoning is { Length: > 2_000 } longThought)
+                    {
+                        _lastTurnReasoningOnly = longThought;
+                        return null;
+                    }
                     if (hasToolCall || hasText)
                     {
                         if (response.Usage != null)

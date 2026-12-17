@@ -269,6 +269,8 @@ namespace Malx_AI
         private bool _isApplyingMcpMentionCompletion;
         private bool _isRefreshingMcpConnectorsUi;
         private ScrollViewer? _chatDisplayScrollViewer;
+        private ChatScrollFollower? _chatScrollFollower;
+        private bool _chatFollowResumePending;
         private int _coordinatedPersistenceVersion;
         private bool _cloudModeActive;
         private string _selectedOpenRouterModelId = OpenRouterChatService.DefaultModelId;
@@ -1658,7 +1660,7 @@ namespace Malx_AI
 
             UpdateTokenUsageIndicator();
             UpdateNormalChatChrome();
-            ScrollChatToEnd();
+            ScrollChatToEnd(resume: true);
         }
 
         private async void RegenerateMessage_Click(object sender, RoutedEventArgs e)
@@ -2725,7 +2727,7 @@ namespace Malx_AI
             }
 
             UpdateTokenUsageIndicator();
-            ScrollChatToEnd();
+            ScrollChatToEnd(resume: true);
             UpdateNormalChatChrome();
         }
 
@@ -4381,7 +4383,7 @@ namespace Malx_AI
                 });
             }
 
-            ScrollChatToEnd();
+            ScrollChatToEnd(resume: string.Equals(role, "user", StringComparison.OrdinalIgnoreCase));
             UpdateTokenUsageIndicator();
             UpdateNormalChatChrome();
             if (!_isProcessing)
@@ -4391,10 +4393,17 @@ namespace Malx_AI
             }
         }
 
-        private void ScrollChatToEnd()
+        /// <summary>
+        /// Keeps the newest text in view while the reader is at the bottom. <paramref name="resume"/>
+        /// (a message sent, a chat opened) jumps to the end and follows again even if they had scrolled up.
+        /// </summary>
+        private void ScrollChatToEnd(bool resume = false)
         {
             if (ChatDisplay == null || _chatMessages.Count == 0)
                 return;
+
+            if (resume)
+                _chatFollowResumePending = true;
 
             if (_chatScrollPending)
                 return;
@@ -4405,7 +4414,15 @@ namespace Malx_AI
                 try
                 {
                     EnsureChatDisplayScrollViewer();
-                    _chatDisplayScrollViewer?.ScrollToBottom();
+                    if (_chatFollowResumePending)
+                    {
+                        _chatFollowResumePending = false;
+                        _chatScrollFollower?.Resume();
+                    }
+                    else
+                    {
+                        _chatScrollFollower?.FollowIfFollowing();
+                    }
                 }
                 finally
                 {
@@ -4420,6 +4437,7 @@ namespace Malx_AI
             if (_chatDisplayScrollViewer == null)
                 return;
 
+            _chatScrollFollower?.NoteWheel(e.Delta);
             double nextOffset = _chatDisplayScrollViewer.VerticalOffset - e.Delta;
             nextOffset = Math.Max(0, Math.Min(nextOffset, _chatDisplayScrollViewer.ScrollableHeight));
             _chatDisplayScrollViewer.ScrollToVerticalOffset(nextOffset);
@@ -4432,6 +4450,8 @@ namespace Malx_AI
                 return;
 
             _chatDisplayScrollViewer = FindDescendant<ScrollViewer>(ChatDisplay);
+            if (_chatDisplayScrollViewer != null)
+                _chatScrollFollower = new ChatScrollFollower(_chatDisplayScrollViewer);
         }
 
         private static T? FindDescendant<T>(DependencyObject? root) where T : DependencyObject
@@ -4513,7 +4533,7 @@ namespace Malx_AI
                     RebuildChatDocumentIndex();
                     RefreshAttachmentTray();
                     UpdateHeaderDisplay();
-                    ScrollChatToEnd();
+                    ScrollChatToEnd(resume: true);
                     UpdateTokenUsageIndicator();
                 });
             }

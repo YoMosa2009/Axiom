@@ -418,7 +418,7 @@ namespace Malx_AI
                 ? $"Agent finished with {verificationFailures.Count} unresolved requirement(s)."
                 : "Agent finished successfully.");
             SavePersistedSession();
-            ChatScrollViewer.ScrollToEnd();
+            FollowChatToEnd();
         }
 
         private async Task<(string Output, bool Captured)> CaptureSingleModelWorkspacePatchAsync(

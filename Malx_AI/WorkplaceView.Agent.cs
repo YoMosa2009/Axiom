@@ -473,7 +473,7 @@ namespace Malx_AI
                 _activeCompactionCard = divider;
                 _chatCards.Add(divider);
                 _chatCards.Add(next);
-                ChatScrollViewer?.ScrollToEnd();
+                FollowChatToEnd();
             });
             ReportAgentActivity("Compacting context");
         }
@@ -508,7 +508,7 @@ namespace Malx_AI
                 AgentRunCard live = _activeAgentRunCard ?? run;
                 WorkplaceChatMessage next = live.SplitAfter(said, null);
                 _chatCards.Add(next);
-                ChatScrollViewer?.ScrollToEnd();
+                FollowChatToEnd();
             });
             RequestWorkspaceStateSave();
         }
@@ -549,7 +549,7 @@ namespace Malx_AI
             {
                 _chatCards.Add(run.Card);
                 _activeAgentRunCard = run;
-                ChatScrollViewer?.ScrollToEnd();
+                FollowChatToEnd();
             });
             return run;
         }
@@ -564,7 +564,7 @@ namespace Malx_AI
                 if (string.Equals(run.Status, StartingStatus, StringComparison.Ordinal))
                     run.Status = null;
                 run.Card.Content = run.Render();
-                ChatScrollViewer?.ScrollToEnd();
+                FollowChatToEnd();
             });
         }
 
@@ -648,7 +648,7 @@ namespace Malx_AI
                 _chatCards.Add(next);
             }
 
-            ChatScrollViewer?.ScrollToEnd();
+            FollowChatToEnd();
         }
 
         private static string DescribeAgentStepLine(AgentStep step)
@@ -699,7 +699,7 @@ namespace Malx_AI
                 run.Card.Content = trimmed + steps;
                 if (ReferenceEquals(_activeAgentRunCard, run))
                     _activeAgentRunCard = null;
-                ChatScrollViewer?.ScrollToEnd();
+                FollowChatToEnd();
             });
             RequestWorkspaceStateSave();
         }

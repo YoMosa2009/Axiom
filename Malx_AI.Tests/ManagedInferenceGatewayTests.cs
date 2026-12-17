@@ -483,6 +483,72 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
+    private static string ReasoningOnlyStream(int chunks, int chunkChars)
+    {
+        var sb = new System.Text.StringBuilder();
+        string piece = "Let me plan the simulator layout and the drag tables carefully. ";
+        for (int i = 0; i < chunks; i++)
+        {
+            string text = string.Concat(Enumerable.Repeat(piece, chunkChars / piece.Length + 1))[..chunkChars];
+            sb.Append("data: ").Append(JsonSerializer.Serialize(new { id = "gen-think", choices = new[] { new { delta = new { reasoning = text }, index = 0 } } })).Append("\n\n");
+        }
+        sb.Append("data: {\"id\":\"gen-think\",\"choices\":[],\"usage\":{\"cost\":0.00005,\"prompt_tokens\":100,\"completion_tokens\":900}}\n\n");
+        sb.Append("data: [DONE]\n\n");
+        return sb.ToString();
+    }
+
+    private async Task<(AgentModelReply Reply, int Calls)> RunAgentTurnAgainst(string stream, AgentTurnLimits limits)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var upstream = new InferenceFixture(HttpStatusCode.OK, stream, "text/event-stream");
+        using var openRouter = new HttpClient(upstream);
+        await using var gateway = LocalGateway.Create(LocalToken, _database, port: 0,
+            inference: new OpenRouterInference("openrouter-fixture", openRouter));
+        await gateway.StartAsync(timeout.Token);
+        var desktop = new OpenRouterChatService();
+        desktop.SetManagedEndpoint(new Uri(new Uri(gateway.Urls.Single()), "v1").AbsoluteUri, LocalToken);
+        var agent = new CloudAgentModel(desktop, OpenRouterChatService.AxiomManagedModelId, "Agent.")
+        {
+            Delay = (_, _) => Task.CompletedTask,
+            Limits = limits,
+        };
+        AgentModelReply reply = await agent.NextAsync("Build a wind tunnel simulator", Array.Empty<AgentExchange>(), timeout.Token);
+        return (reply, upstream.Calls);
+    }
+
+    [Fact]
+    public async Task AReplyThatIsOnlyLongThinkingIsHandedBackAsAPlanInsteadOfRetriedFromScratch()
+    {
+        // Owner run, 2026-12-17: the output limit ran out mid-thought, the turn came back empty and
+        // was retried from scratch, repeating 7.5 minutes of planning.
+        var (reply, calls) = await RunAgentTurnAgainst(ReasoningOnlyStream(6, 600),
+            new AgentTurnLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)));
+
+        Assert.Equal(1, calls);
+        Assert.Null(reply.Call);
+        Assert.Contains("did not call a tool", reply.ProtocolError);
+        Assert.Contains("Your plan so far", reply.ProtocolError);
+    }
+
+    [Fact]
+    public async Task ATurnThatThinksPastItsBudgetIsStoppedAndToldToAct()
+    {
+        var (reply, _) = await RunAgentTurnAgainst(ReasoningOnlyStream(40, 500),
+            new AgentTurnLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)) { ThinkingChars = 3_000 });
+
+        Assert.Null(reply.Call);
+        Assert.Contains("Do not plan again", reply.ProtocolError);
+        Assert.True(reply.ProtocolError!.Length < CloudAgentModel.OverthinkPlanChars + 1_000);
+    }
+
+    [Fact]
+    public void ThinkingBudgetsGrowWithEffortAndUltraIsUnlimited()
+    {
+        Assert.True(AgentTurnLimits.For(EffortLevel.Light, true).ThinkingChars < AgentTurnLimits.For(EffortLevel.Medium, true).ThinkingChars);
+        Assert.True(AgentTurnLimits.For(EffortLevel.Medium, true).ThinkingChars < AgentTurnLimits.For(EffortLevel.High, true).ThinkingChars);
+        Assert.Equal(0, AgentTurnLimits.For(EffortLevel.Ultra, true).ThinkingChars);
+    }
+
     private sealed class InferenceFixture(HttpStatusCode status, string body, string mediaType) : HttpMessageHandler
     {
         public int Calls { get; private set; }
