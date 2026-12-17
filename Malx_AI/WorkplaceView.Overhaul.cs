@@ -485,6 +485,9 @@ namespace Malx_AI
             frame.CornerRadius = new CornerRadius(0);
             frame.Background = Brushes.Transparent;
             frame.Effect = null;
+            // The panel already has its own padding; the popup's inner margin would double it.
+            if (CouncilSidebarScrollViewer.Content is FrameworkElement content)
+                content.Margin = new Thickness(0, 0, 0, 8);
             SetupPanelHost.Child = frame;
         }
 
@@ -626,7 +629,9 @@ namespace Malx_AI
             bool isContext = _rightSidebarTab == WorkplaceRightSidebarTab.Context;
             bool isSetup = _rightSidebarTab == WorkplaceRightSidebarTab.Setup;
             Visibility contextVisibility = isContext ? Visibility.Visible : Visibility.Collapsed;
-            bool contextChanged = ContextEnvironmentPanel.Visibility != contextVisibility;
+            // Context and Setup use their own narrow widths, so switching to or from them resizes the pane.
+            bool contextChanged = ContextEnvironmentPanel.Visibility != contextVisibility
+                || (SetupPanelHost.Visibility == Visibility.Visible) != isSetup;
             RightSidebarHeaderBorder.Visibility = isContext || isSetup ? Visibility.Collapsed : Visibility.Visible;
             ContextEnvironmentPanel.Visibility = contextVisibility;
             CodeOutputPanel.Visibility = isContext || isSetup ? Visibility.Collapsed : Visibility.Visible;

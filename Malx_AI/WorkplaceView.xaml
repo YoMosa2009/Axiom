@@ -52,7 +52,7 @@
                AllowsTransparency="True"
                PopupAnimation="Fade"
                VerticalOffset="6">
-            <Border Width="310" MaxHeight="560"
+            <Border Width="310" MaxHeight="560" TextElement.FontSize="11"
                     Background="{DynamicResource NotebookSurfaceBrush}"
                     BorderBrush="{DynamicResource BorderStrongBrush}"
                     BorderThickness="1"
@@ -133,7 +133,7 @@
                                 <TextBlock x:Name="CriticModelBlock" Text="No model selected" FontSize="10" Foreground="{DynamicResource DarkSecondaryBrush}" Margin="0,2,0,8"/>
                                 <Button x:Name="LoadCriticModelButton" Content="Load Critic Model" Click="LoadCriticModel_Click" Height="28" Style="{StaticResource SubtleButtonStyle}"/>
                                 <TextBlock Text="Critic Sensitivity" FontSize="10" Foreground="{DynamicResource DarkSecondaryBrush}" Margin="0,6,0,3"/>
-                                <ComboBox x:Name="CriticSensitivityCombo" SelectionChanged="CriticSensitivityCombo_SelectionChanged" Height="24" SelectedIndex="0">
+                                <ComboBox x:Name="CriticSensitivityCombo" SelectionChanged="CriticSensitivityCombo_SelectionChanged" Height="28" SelectedIndex="0">
                                     <ComboBoxItem Content="Standard"/>
                                     <ComboBoxItem Content="Strict"/>
                                     <ComboBoxItem Content="Critical Only"/>
@@ -188,18 +188,18 @@
                                         <TextBlock x:Name="AgentStateText" Text="Off" FontSize="9" Foreground="{DynamicResource DarkSecondaryBrush}"/>
                                     </Border>
                                 </DockPanel>
-                                <Button x:Name="AgentEnableButton" Content="Enable Computer Agent" Click="AgentEnableButton_Click" Height="28" Margin="0,6,0,0" Style="{StaticResource PremiumButtonStyle}"/>
+                                <Button x:Name="AgentEnableButton" Content="Enable Computer Agent" Click="AgentEnableButton_Click" Height="28" Margin="0,6,0,0" Style="{StaticResource SubtleButtonStyle}"/>
                                 <TextBlock Text="Scope" FontSize="10" FontWeight="SemiBold" Margin="0,8,0,3"/>
-                                <ComboBox x:Name="AgentScopeCombo" Height="26" SelectionChanged="AgentScopeCombo_SelectionChanged" IsEnabled="False">
+                                <ComboBox x:Name="AgentScopeCombo" Height="28" SelectionChanged="AgentScopeCombo_SelectionChanged" IsEnabled="False">
                                     <ComboBoxItem Content="A folder I choose" Tag="folder" IsSelected="True"/>
                                     <ComboBoxItem Content="The entire computer" Tag="all"/>
                                 </ComboBox>
-                                <Button x:Name="AgentChooseFolderButton" Content="Choose Folder…" Click="AgentChooseFolderButton_Click" Height="26" Margin="0,5,0,0" Style="{StaticResource SubtleButtonStyle}" IsEnabled="False"/>
+                                <Button x:Name="AgentChooseFolderButton" Content="Choose Folder…" Click="AgentChooseFolderButton_Click" Height="28" Margin="0,5,0,0" Style="{StaticResource SubtleButtonStyle}" IsEnabled="False"/>
                                 <TextBlock x:Name="AgentScopeDetailText" Text="No folder chosen yet." FontSize="9" Foreground="{DynamicResource DarkSecondaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                 <TextBlock Text="Approval" FontSize="10" FontWeight="SemiBold" Margin="0,8,0,3"/>
                                 <UniformGrid Columns="2">
-                                    <Button x:Name="AgentManualModeButton" Content="Manual" Click="AgentApprovalMode_Click" Tag="manual" Height="26" Margin="0,0,3,0" Style="{StaticResource SubtleButtonStyle}" IsEnabled="False"/>
-                                    <Button x:Name="AgentAutoModeButton" Content="Auto" Click="AgentApprovalMode_Click" Tag="auto" Height="26" Margin="3,0,0,0" Style="{StaticResource SubtleButtonStyle}" IsEnabled="False"/>
+                                    <Button x:Name="AgentManualModeButton" Content="Manual" Click="AgentApprovalMode_Click" Tag="manual" Height="28" Margin="0,0,3,0" Style="{StaticResource SubtleButtonStyle}" IsEnabled="False"/>
+                                    <Button x:Name="AgentAutoModeButton" Content="Auto" Click="AgentApprovalMode_Click" Tag="auto" Height="28" Margin="3,0,0,0" Style="{StaticResource SubtleButtonStyle}" IsEnabled="False"/>
                                 </UniformGrid>
                                 <TextBlock x:Name="AgentApprovalHintText" Text="Manual: you approve each command before it runs." FontSize="9" Foreground="{DynamicResource DarkSecondaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
                             </StackPanel>
@@ -219,7 +219,7 @@
                                     <TextBlock Text="Drop files or a project folder here" FontSize="10" Foreground="{DynamicResource PrimaryAccentBrush}" TextAlignment="Center"/>
                                 </Border>
                                 <UniformGrid Columns="2">
-                                    <Button Content="+ Add files" Click="BrowseFiles_Click" Height="28" Margin="0,0,4,0" Style="{StaticResource PremiumButtonStyle}"/>
+                                    <Button Content="+ Add files" Click="BrowseFiles_Click" Height="28" Margin="0,0,4,0" Style="{StaticResource SubtleButtonStyle}"/>
                                     <Button Content="+ Add folder" Click="BrowseProjectFolder_Click" Height="28" Margin="4,0,0,0" Style="{StaticResource SubtleButtonStyle}"/>
                                 </UniformGrid>
                             </StackPanel>
@@ -359,18 +359,6 @@
                             </TextBlock>
                         </Grid>
 
-                        <Button x:Name="WorkplaceConfigButton"
-                                Click="WorkplaceConfigButton_Click"
-                                Style="{StaticResource SubtleButtonStyle}"
-                                Height="26"
-                                Padding="8,0"
-                                Margin="0,0,5,0"
-                                ToolTip="Setup: models, agent mode, and knowledge base"
-                                AutomationProperties.AutomationId="WorkplaceConfigButton"
-                                AutomationProperties.Name="Models and setup">
-                            <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12.5" LineHeight="Auto"
-                                       Foreground="{DynamicResource DarkSecondaryBrush}" VerticalAlignment="Center"/>
-                        </Button>
 
                         <!-- Relocated & redesigned compact System Log popup toggle next to Diff & Context -->
                         <Button x:Name="NotificationToggleButton"
@@ -438,6 +426,20 @@
                                 </Grid>
                             </Border>
                         </Popup>
+
+                        <!-- Setup opens in the right-hand panel, like Diff, Context and Canvas. -->
+                        <Button x:Name="WorkplaceConfigButton"
+                                Click="WorkplaceConfigButton_Click"
+                                Style="{StaticResource PanelToggleButtonStyle}"
+                                Width="26" Height="26"
+                                Margin="0,0,5,0"
+                                ToolTip="Setup: models, agent mode, and knowledge base"
+                                AutomationProperties.AutomationId="WorkplaceConfigButton"
+                                AutomationProperties.Name="Models and setup">
+                            <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12.5" LineHeight="Auto"
+                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Button>
 
                         <!-- Image 1 attached button: Square with + / - diff viewer toggle -->
                         <Button x:Name="WorkplaceDiffSidebarButton"
@@ -533,12 +535,12 @@
             <!-- Composer: one flat card (no box-in-a-box) with a tighter radius. Prompt on top,
                  tool toggles on the left of the control row, Stop/Run on the right. Run status
                  lives in the header (Relay line + context meters), not in here. -->
-            <StackPanel DockPanel.Dock="Bottom" Margin="24,6,24,14" Width="{Binding ActualWidth, ElementName=WorkplaceConversationLane}" MaxWidth="960" HorizontalAlignment="Center">
+            <StackPanel DockPanel.Dock="Bottom" Margin="24,6,24,14" Width="{Binding ActualWidth, ElementName=WorkplaceConversationLane}" MaxWidth="800" HorizontalAlignment="Center">
                 <Button x:Name="ComputerUseContextButton" Content="Computer Use · follow-ups stay on the desktop   ×" Visibility="Collapsed"
                         Click="ComputerUseContextButton_Click" HorizontalAlignment="Left" Margin="0,0,0,5" Padding="8,3"
                         FontSize="10" Style="{StaticResource SubtleButtonStyle}" ToolTip="Return to Agent Access"/>
                 <Border x:Name="InputAreaContainer" CornerRadius="12" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" Padding="8,6" Background="{DynamicResource NotebookSurfaceBrush}"
-                        MaxWidth="960" HorizontalAlignment="Stretch"
+                        MaxWidth="800" HorizontalAlignment="Stretch"
                         AllowDrop="True" PreviewDragOver="InputAreaContainer_PreviewDragOver" PreviewDrop="InputAreaContainer_PreviewDrop">
                     <StackPanel>
                         <!-- Attachment preview tray: thumbnail chips for the files loaded into this
@@ -1001,7 +1003,7 @@
 
             <!-- Chat display (fills remaining space — shows only user/architect/builder/critic/sandbox) -->
             <ScrollViewer x:Name="ChatScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="{DynamicResource NotebookBackgroundBrush}" Padding="24,14" PreviewMouseWheel="ChatScrollViewer_PreviewMouseWheel">
-                <StackPanel x:Name="WorkplaceConversationLane" MaxWidth="960" HorizontalAlignment="Stretch">
+                <StackPanel x:Name="WorkplaceConversationLane" MaxWidth="800" HorizontalAlignment="Stretch">
                 <Button x:Name="ShowEarlierWorkplaceMessagesButton"
                         Content="Show earlier messages"
                         Click="ShowEarlierWorkplaceMessages_Click"
@@ -1018,7 +1020,7 @@
                             <!-- The model's output is plain text on the chat background, in the theme's colours (no bubble);
                                  the user's own message keeps a compact right-aligned bubble. -->
                             <Border x:Name="CardShell" Margin="4,6,20,6" Padding="4,6,4,4" CornerRadius="12"
-                                    HorizontalAlignment="Stretch" MinWidth="0" MaxWidth="960"
+                                    HorizontalAlignment="Stretch" MinWidth="0" MaxWidth="800"
                                     Background="Transparent" BorderBrush="Transparent" BorderThickness="0">
                                 <StackPanel>
                                     <!-- A compaction divider: the run paused to shorten its context and carries on. -->

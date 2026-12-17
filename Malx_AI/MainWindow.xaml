@@ -1809,7 +1809,7 @@
                             </Border>
 
                             <!-- Input Container -->
-                            <Border x:Name="InputContainerBorder" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="0" Margin="32,0,32,18" Opacity="1" HorizontalAlignment="Stretch" MaxWidth="900" MinWidth="0"
+                            <Border x:Name="InputContainerBorder" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="0" Margin="32,0,32,18" Opacity="1" HorizontalAlignment="Stretch" MaxWidth="800" MinWidth="0"
                                     AllowDrop="True" PreviewDragOver="InputContainer_PreviewDragOver" PreviewDrop="InputContainer_PreviewDrop">
                                 <Border.RenderTransform>
                                     <ScaleTransform ScaleX="1" ScaleY="1"/>

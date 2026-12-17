@@ -33,8 +33,10 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
   no bubble; the time and Copy show when you hover. When the model returns its reasoning, a collapsed "Thought for
   …" row above the answer opens to show it. Normal Chat answers are plain text too, and your own messages are
   only as wide as what you typed. While the model thinks, its thinking fills in live instead of a bare timer.
-- **Setup in the side panel.** Workplace's Setup is now a gear icon, and it opens in the right-hand panel alongside
-  Diff, Context and Project Canvas instead of a pop-up.
+- **Setup in the side panel.** Workplace's Setup is now a gear icon beside System Log, and it opens in a narrow
+  right-hand panel alongside Diff, Context and Project Canvas instead of a pop-up, with matching text and control sizes.
+- **A narrower conversation.** Workplace's conversation and the chat boxes are capped at a comfortable reading width,
+  so your messages and the model's answers no longer sit far apart on wide windows.
 - **Talk to @ComputerUse.** Turn on the mic in the Computer Use panel and speak while it works: give updates,
   add tasks or ask questions. Questions get a spoken answer, "stop" ends the run, and tasks you add run next
   instead of being dropped. After a task it keeps listening for a few minutes for the next one. Uses Axiom's
