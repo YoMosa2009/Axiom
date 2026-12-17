@@ -73,6 +73,7 @@ namespace Malx_AI
                 return;
 
             AgentEnableButton.Content = _agentEnabled ? "Disable Computer Agent" : "Enable Computer Agent";
+            AgentEnableButton.Tag = _agentEnabled ? "on" : "off";
             AgentStateText.Text = _agentEnabled
                 ? (_agentApprovalMode == AgentApprovalMode.Auto ? "On · Auto" : "On · Manual")
                 : "Off";
@@ -99,10 +100,11 @@ namespace Malx_AI
                     : _agentScopeFolder;
 
             bool auto = _agentApprovalMode == AgentApprovalMode.Auto;
-            AgentAutoModeButton.Background = auto ? AppTheme.Brush(p => p.Accent) : AppTheme.Brush(p => p.Surface);
-            AgentAutoModeButton.Foreground = auto ? AppTheme.Brush(p => p.Background) : AppTheme.Brush(p => p.Text);
-            AgentManualModeButton.Background = auto ? AppTheme.Brush(p => p.Surface) : AppTheme.Brush(p => p.Accent);
-            AgentManualModeButton.Foreground = auto ? AppTheme.Brush(p => p.Text) : AppTheme.Brush(p => p.Background);
+            // A segmented control: the chosen side is a raised chip, the other side is plain text.
+            AgentAutoModeButton.Background = auto ? AppTheme.Brush(p => p.SurfaceRaised) : System.Windows.Media.Brushes.Transparent;
+            AgentAutoModeButton.Foreground = auto ? AppTheme.Brush(p => p.Text) : AppTheme.Brush(p => p.TextSecondary);
+            AgentManualModeButton.Background = auto ? System.Windows.Media.Brushes.Transparent : AppTheme.Brush(p => p.SurfaceRaised);
+            AgentManualModeButton.Foreground = auto ? AppTheme.Brush(p => p.TextSecondary) : AppTheme.Brush(p => p.Text);
             AgentApprovalHintText.Text = auto
                 ? "Auto: the agent runs commands and edits files without stopping."
                 : "Manual: you approve each command before it runs.";

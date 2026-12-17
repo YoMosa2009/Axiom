@@ -487,7 +487,7 @@ namespace Malx_AI
             frame.Effect = null;
             // The panel already has its own padding; the popup's inner margin would double it.
             if (CouncilSidebarScrollViewer.Content is FrameworkElement content)
-                content.Margin = new Thickness(0, 0, 0, 8);
+                content.Margin = new Thickness(6, 4, 6, 12);
             SetupPanelHost.Child = frame;
         }
 

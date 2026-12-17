@@ -34,7 +34,9 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
   …" row above the answer opens to show it. Normal Chat answers are plain text too, and your own messages are
   only as wide as what you typed. While the model thinks, its thinking fills in live instead of a bare timer.
 - **Setup in the side panel.** Workplace's Setup is now a gear icon beside System Log, and it opens in a narrow
-  right-hand panel alongside Diff, Context and Project Canvas instead of a pop-up, with matching text and control sizes.
+  right-hand panel alongside Diff, Context and Project Canvas instead of a pop-up. It is laid out as one quiet list:
+  labels on the left, controls on the right, a switch for Computer Agent, a Manual/Auto toggle, and a drop area for
+  knowledge files.
 - **A narrower conversation.** Workplace's conversation and the chat boxes are capped at a comfortable reading width,
   so your messages and the model's answers no longer sit far apart on wide windows.
 - **Talk to @ComputerUse.** Turn on the mic in the Computer Use panel and speak while it works: give updates,

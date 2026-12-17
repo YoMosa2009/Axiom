@@ -58,11 +58,114 @@
                     BorderThickness="1"
                     CornerRadius="12"
                     Padding="0">
+                <Border.Resources>
+                    <!-- One flat list: sections divided by hairlines, labels left, controls right. -->
+                    <Style x:Key="SetupSectionStyle" TargetType="Border">
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="BorderBrush" Value="{DynamicResource NotebookBorderBrush}"/>
+                        <Setter Property="BorderThickness" Value="0,0,0,1"/>
+                        <Setter Property="Padding" Value="0,16,0,16"/>
+                    </Style>
+                    <Style x:Key="SetupSectionTitleStyle" TargetType="TextBlock">
+                        <Setter Property="FontSize" Value="12.5"/>
+                        <Setter Property="FontWeight" Value="SemiBold"/>
+                        <Setter Property="Foreground" Value="{DynamicResource NotebookTextBrush}"/>
+                    </Style>
+                    <Style x:Key="SetupLabelStyle" TargetType="TextBlock">
+                        <Setter Property="FontSize" Value="11.5"/>
+                        <Setter Property="Foreground" Value="{DynamicResource NotebookTextBrush}"/>
+                    </Style>
+                    <Style x:Key="SetupHintStyle" TargetType="TextBlock">
+                        <Setter Property="FontSize" Value="10.5"/>
+                        <Setter Property="LineHeight" Value="15"/>
+                        <Setter Property="TextWrapping" Value="Wrap"/>
+                        <Setter Property="Foreground" Value="{DynamicResource DarkSecondaryBrush}"/>
+                    </Style>
+                    <Style x:Key="SetupLinkButtonStyle" TargetType="Button">
+                        <Setter Property="Foreground" Value="{DynamicResource PrimaryAccentBrush}"/>
+                        <Setter Property="FontSize" Value="11.5"/>
+                        <Setter Property="Cursor" Value="Hand"/>
+                        <Setter Property="FocusVisualStyle" Value="{StaticResource AxiomFocusVisual}"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="Transparent" Padding="0,1">
+                                        <TextBlock x:Name="Label" Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}"/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Label" Property="TextDecorations" Value="Underline"/>
+                                        </Trigger>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource DisabledTextBrush}"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                    <!-- Tag "on"/"off" is set by RefreshAgentUi; the Content stays as the accessible name. -->
+                    <Style x:Key="SetupSwitchButtonStyle" TargetType="Button">
+                        <Setter Property="Cursor" Value="Hand"/>
+                        <Setter Property="FocusVisualStyle" Value="{StaticResource AxiomFocusVisual}"/>
+                        <Setter Property="AutomationProperties.Name" Value="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Button">
+                                    <Grid Width="34" Height="20" Background="Transparent">
+                                        <Border x:Name="Track" CornerRadius="10" Background="{DynamicResource SurfaceSunkenBrush}"
+                                                BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1"/>
+                                        <Ellipse x:Name="Knob" Width="14" Height="14" HorizontalAlignment="Left" Margin="3,0,0,0"
+                                                 Fill="{DynamicResource DarkSecondaryBrush}"/>
+                                    </Grid>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="Tag" Value="on">
+                                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource PrimaryAccentBrush}"/>
+                                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource PrimaryAccentBrush}"/>
+                                            <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+                                            <Setter TargetName="Knob" Property="Margin" Value="0,0,3,0"/>
+                                            <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource OnAccentBrush}"/>
+                                        </Trigger>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Track" Property="Opacity" Value="0.88"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                    <!-- RefreshAgentUi sets Background/Foreground for the selected segment. -->
+                    <Style x:Key="SetupSegmentButtonStyle" TargetType="Button">
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="Foreground" Value="{DynamicResource DarkSecondaryBrush}"/>
+                        <Setter Property="FontSize" Value="11"/>
+                        <Setter Property="MinWidth" Value="62"/>
+                        <Setter Property="Height" Value="24"/>
+                        <Setter Property="Cursor" Value="Hand"/>
+                        <Setter Property="FocusVisualStyle" Value="{StaticResource AxiomFocusVisual}"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Seg" Background="{TemplateBinding Background}" CornerRadius="5" Padding="10,0">
+                                        <TextBlock Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter TargetName="Seg" Property="Opacity" Value="0.55"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Border.Resources>
                 <Border.Effect>
                     <DropShadowEffect Color="#000000" BlurRadius="20" ShadowDepth="4" Opacity="0.5"/>
                 </Border.Effect>
                 <ScrollViewer x:Name="CouncilSidebarScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0" PreviewMouseWheel="SidebarScrollViewer_PreviewMouseWheel">
                     <StackPanel Margin="14,14,14,16">
+                        <TextBlock Text="Setup" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource NotebookTextBrush}" Margin="0,0,0,12"/>
                         <!-- Builder + Critic was removed (single model only); the segment stays hidden for code that still names it. -->
                         <Border CornerRadius="7" Padding="2" Visibility="Collapsed"
                                 Background="{DynamicResource NotebookBackgroundBrush}"
@@ -142,86 +245,131 @@
                         </Border>
 
                         <!-- Single Model -->
-                        <Border x:Name="SingleModelModelCard" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,10,0,0" Visibility="Collapsed">
+                        <Border x:Name="SingleModelModelCard" Style="{StaticResource SetupSectionStyle}" BorderThickness="0" Padding="0,4,0,14" Visibility="Collapsed">
                             <StackPanel>
-                                <TextBlock Text="Model" FontSize="11" FontWeight="SemiBold"/>
-                                <TextBlock x:Name="SingleModelModelBlock" Text="No model selected" FontSize="10" Foreground="{DynamicResource DarkSecondaryBrush}" Margin="0,2,0,8"/>
-                                <Button x:Name="LoadSingleModelButton" Content="Choose a local model…" Click="LoadSingleModel_Click" ToolTip="Pick a .gguf file to run on this computer (the list at the top also switches between Cloud, Hybrid Local and Local)" Height="28" Style="{StaticResource SubtleButtonStyle}"/>
+                                <TextBlock Text="Model" Style="{StaticResource SetupSectionTitleStyle}"/>
+                                <TextBlock x:Name="SingleModelModelBlock" Text="No model selected" FontSize="12.5" Foreground="{DynamicResource NotebookTextBrush}"
+                                           TextTrimming="CharacterEllipsis" Margin="0,6,0,0"/>
+                                <Button x:Name="LoadSingleModelButton" Content="Use a local model instead…" Click="LoadSingleModel_Click" Style="{StaticResource SetupLinkButtonStyle}"
+                                        ToolTip="Pick a .gguf file to run on this computer (the list at the top also switches between Cloud, Hybrid Local and Local)"
+                                        HorizontalAlignment="Left" Margin="0,6,0,0"/>
                             </StackPanel>
                         </Border>
 
-                        <Border x:Name="SingleModelContextCard" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,10,0,0" Visibility="Collapsed">
+                        <Border x:Name="SingleModelContextCard" Style="{StaticResource SetupSectionStyle}" Visibility="Collapsed">
                             <StackPanel>
-                                <TextBlock Text="Model Context" FontSize="11" FontWeight="SemiBold"/>
-                                <Slider x:Name="SingleModelContextSlider" Minimum="2048" Maximum="32768" TickFrequency="512" IsSnapToTickEnabled="True" Value="8192" ValueChanged="SingleModelContextSlider_ValueChanged"/>
-                                <TextBlock x:Name="SingleModelContextValueText" Text="8192 tokens" FontSize="10" Foreground="{DynamicResource PrimaryAccentBrush}" Margin="0,2,0,0"/>
+                                <DockPanel>
+                                    <TextBlock x:Name="SingleModelContextValueText" Text="8192 tokens" DockPanel.Dock="Right" Style="{StaticResource SetupHintStyle}" Margin="0"/>
+                                    <TextBlock Text="Context length" Style="{StaticResource SetupLabelStyle}"/>
+                                </DockPanel>
+                                <Slider x:Name="SingleModelContextSlider" Minimum="2048" Maximum="32768" TickFrequency="512" IsSnapToTickEnabled="True" Value="8192" ValueChanged="SingleModelContextSlider_ValueChanged" Margin="0,8,0,0"/>
                             </StackPanel>
                         </Border>
 
-                        <Border x:Name="CouncilContextControlsCard" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,10,0,0">
+                        <Border x:Name="CouncilContextControlsCard" Style="{StaticResource SetupSectionStyle}" BorderThickness="0" Padding="0,0,0,14">
                             <StackPanel>
-                                <TextBlock x:Name="CouncilContextControlsTitle" Text="Context Controls" FontSize="11" FontWeight="SemiBold"/>
-                                <CheckBox x:Name="AutoOptimizeContextToggle" Content="Auto optimize (model-aware)" IsChecked="True" Margin="0,6,0,6" Checked="AutoOptimizeContextToggle_Changed" Unchecked="AutoOptimizeContextToggle_Changed"/>
-                                <TextBlock x:Name="CloudContextInfoBlock" Visibility="Collapsed" FontSize="9" Foreground="{DynamicResource DarkSecondaryBrush}" Margin="0,0,0,6" TextWrapping="Wrap"/>
+                                <!-- In Single Model mode this reads as a quiet line under the model name. -->
+                                <TextBlock x:Name="CouncilContextControlsTitle" Text="Context Controls" Visibility="Collapsed"/>
+                                <CheckBox x:Name="AutoOptimizeContextToggle" Content="Auto optimize (model-aware)" IsChecked="True" Margin="0,0,0,6" Checked="AutoOptimizeContextToggle_Changed" Unchecked="AutoOptimizeContextToggle_Changed"/>
+                                <TextBlock x:Name="CloudContextInfoBlock" Visibility="Collapsed" Style="{StaticResource SetupHintStyle}" Margin="0"/>
                                 <StackPanel x:Name="ContextSlidersPanel">
-                                    <TextBlock Text="Global Context" FontSize="10" Foreground="{DynamicResource DarkSecondaryBrush}"/>
+                                    <TextBlock Text="Global Context" Style="{StaticResource SetupLabelStyle}"/>
                                     <Slider x:Name="GlobalContextSlider" Minimum="2048" Maximum="32768" TickFrequency="512" IsSnapToTickEnabled="True" Value="8192" ValueChanged="GlobalContextSlider_ValueChanged"/>
-                                    <TextBlock x:Name="GlobalContextValueText" Text="8192 tokens" FontSize="10" Foreground="{DynamicResource PrimaryAccentBrush}" Margin="0,2,0,6"/>
-
-                                    <TextBlock Text="Builder Context" FontSize="10" Foreground="{DynamicResource DarkSecondaryBrush}"/>
+                                    <TextBlock x:Name="GlobalContextValueText" Text="8192 tokens" Style="{StaticResource SetupHintStyle}" Margin="0,2,0,8"/>
+                                    <TextBlock Text="Builder Context" Style="{StaticResource SetupLabelStyle}"/>
                                     <Slider x:Name="BuilderContextSlider" Minimum="2048" Maximum="32768" TickFrequency="512" IsSnapToTickEnabled="True" Value="8192" ValueChanged="RoleContextSlider_ValueChanged"/>
-                                    <TextBlock x:Name="BuilderContextValueText" Text="8192 tokens" FontSize="9" Foreground="{DynamicResource DarkSecondaryBrush}" Margin="0,2,0,6"/>
-
-                                    <TextBlock Text="Critic Context" FontSize="10" Foreground="{DynamicResource DarkSecondaryBrush}"/>
+                                    <TextBlock x:Name="BuilderContextValueText" Text="8192 tokens" Style="{StaticResource SetupHintStyle}" Margin="0,2,0,8"/>
+                                    <TextBlock Text="Critic Context" Style="{StaticResource SetupLabelStyle}"/>
                                     <Slider x:Name="CriticContextSlider" Minimum="2048" Maximum="32768" TickFrequency="512" IsSnapToTickEnabled="True" Value="4096" ValueChanged="RoleContextSlider_ValueChanged"/>
-                                    <TextBlock x:Name="CriticContextValueText" Text="4096 tokens" FontSize="9" Foreground="{DynamicResource DarkSecondaryBrush}" Margin="0,2,0,0"/>
+                                    <TextBlock x:Name="CriticContextValueText" Text="4096 tokens" Style="{StaticResource SetupHintStyle}" Margin="0,2,0,0"/>
                                 </StackPanel>
                             </StackPanel>
                         </Border>
+                        <Border Height="1" Background="{DynamicResource NotebookBorderBrush}"/>
 
-                        <!-- Computer Agent controls (also mirrored in composer pills) -->
-                        <Border Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,10,0,0">
+                        <!-- Computer Agent (also mirrored in the composer pills) -->
+                        <Border Style="{StaticResource SetupSectionStyle}">
                             <StackPanel>
-                                <DockPanel LastChildFill="False">
-                                    <TextBlock Text="Computer Agent" FontSize="11" FontWeight="SemiBold" DockPanel.Dock="Left" VerticalAlignment="Center"/>
-                                    <Border x:Name="AgentStateBadge" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" CornerRadius="7" Padding="6,1" Margin="6,0,0,0" DockPanel.Dock="Right">
-                                        <TextBlock x:Name="AgentStateText" Text="Off" FontSize="9" Foreground="{DynamicResource DarkSecondaryBrush}"/>
-                                    </Border>
+                                <DockPanel LastChildFill="True">
+                                    <Button x:Name="AgentEnableButton" Content="Enable Computer Agent" Click="AgentEnableButton_Click" DockPanel.Dock="Right"
+                                            Style="{StaticResource SetupSwitchButtonStyle}" Tag="off" VerticalAlignment="Center"
+                                            AutomationProperties.AutomationId="WorkplaceAgentSwitch"/>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Computer Agent" Style="{StaticResource SetupSectionTitleStyle}"/>
+                                        <TextBlock Text="Lets the model run commands and edit files." Style="{StaticResource SetupHintStyle}" Margin="0,3,12,0"/>
+                                    </StackPanel>
                                 </DockPanel>
-                                <Button x:Name="AgentEnableButton" Content="Enable Computer Agent" Click="AgentEnableButton_Click" Height="28" Margin="0,6,0,0" Style="{StaticResource SubtleButtonStyle}"/>
-                                <TextBlock Text="Scope" FontSize="10" FontWeight="SemiBold" Margin="0,8,0,3"/>
-                                <ComboBox x:Name="AgentScopeCombo" Height="28" SelectionChanged="AgentScopeCombo_SelectionChanged" IsEnabled="False">
-                                    <ComboBoxItem Content="A folder I choose" Tag="folder" IsSelected="True"/>
-                                    <ComboBoxItem Content="The entire computer" Tag="all"/>
-                                </ComboBox>
-                                <Button x:Name="AgentChooseFolderButton" Content="Choose Folder…" Click="AgentChooseFolderButton_Click" Height="28" Margin="0,5,0,0" Style="{StaticResource SubtleButtonStyle}" IsEnabled="False"/>
-                                <TextBlock x:Name="AgentScopeDetailText" Text="No folder chosen yet." FontSize="9" Foreground="{DynamicResource DarkSecondaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
-                                <TextBlock Text="Approval" FontSize="10" FontWeight="SemiBold" Margin="0,8,0,3"/>
-                                <UniformGrid Columns="2">
-                                    <Button x:Name="AgentManualModeButton" Content="Manual" Click="AgentApprovalMode_Click" Tag="manual" Height="28" Margin="0,0,3,0" Style="{StaticResource SubtleButtonStyle}" IsEnabled="False"/>
-                                    <Button x:Name="AgentAutoModeButton" Content="Auto" Click="AgentApprovalMode_Click" Tag="auto" Height="28" Margin="3,0,0,0" Style="{StaticResource SubtleButtonStyle}" IsEnabled="False"/>
-                                </UniformGrid>
-                                <TextBlock x:Name="AgentApprovalHintText" Text="Manual: you approve each command before it runs." FontSize="9" Foreground="{DynamicResource DarkSecondaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                <!-- The switch carries the on/off state; the badge stays for code that still sets it. -->
+                                <Border x:Name="AgentStateBadge" Visibility="Collapsed">
+                                    <TextBlock x:Name="AgentStateText" Text="Off"/>
+                                </Border>
+
+                                <Grid Margin="0,14,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Scope" Style="{StaticResource SetupLabelStyle}" VerticalAlignment="Center"/>
+                                    <ComboBox x:Name="AgentScopeCombo" Grid.Column="1" Width="164" Height="28" FontSize="11.5"
+                                              SelectionChanged="AgentScopeCombo_SelectionChanged" IsEnabled="False">
+                                        <ComboBoxItem Content="A folder I choose" Tag="folder" IsSelected="True"/>
+                                        <ComboBoxItem Content="The entire computer" Tag="all"/>
+                                    </ComboBox>
+                                </Grid>
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="AgentScopeDetailText" Text="No folder chosen yet." Style="{StaticResource SetupHintStyle}" Margin="0,0,10,0"
+                                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                    <Button x:Name="AgentChooseFolderButton" Grid.Column="1" Content="Choose folder…" Click="AgentChooseFolderButton_Click"
+                                            Style="{StaticResource SetupLinkButtonStyle}" IsEnabled="False" VerticalAlignment="Center"/>
+                                </Grid>
+
+                                <Grid Margin="0,14,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Approval" Style="{StaticResource SetupLabelStyle}" VerticalAlignment="Center"/>
+                                    <Border Grid.Column="1" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}"
+                                            BorderThickness="1" CornerRadius="7" Padding="2">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button x:Name="AgentManualModeButton" Content="Manual" Click="AgentApprovalMode_Click" Tag="manual" Style="{StaticResource SetupSegmentButtonStyle}" IsEnabled="False"/>
+                                            <Button x:Name="AgentAutoModeButton" Content="Auto" Click="AgentApprovalMode_Click" Tag="auto" Style="{StaticResource SetupSegmentButtonStyle}" IsEnabled="False"/>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                                <TextBlock x:Name="AgentApprovalHintText" Text="Manual: you approve each command before it runs." Style="{StaticResource SetupHintStyle}" Margin="0,8,0,0"/>
                             </StackPanel>
                         </Border>
 
                         <!-- Project Knowledge Base -->
-                        <Border Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,10,0,0">
+                        <Border Style="{StaticResource SetupSectionStyle}" BorderThickness="0">
                             <StackPanel>
-                                <DockPanel LastChildFill="False">
-                                    <TextBlock Text="Project Knowledge Base" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <DockPanel LastChildFill="True">
                                     <Button x:Name="ProjectKnowledgeBaseButton" Content="Manage" Click="OpenProjectKnowledgeBase_Click" DockPanel.Dock="Right"
-                                            Style="{StaticResource SubtleButtonStyle}" Padding="8,2" FontSize="10"/>
+                                            Style="{StaticResource SetupLinkButtonStyle}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Knowledge base" Style="{StaticResource SetupSectionTitleStyle}" VerticalAlignment="Center"/>
                                 </DockPanel>
-                                <TextBlock x:Name="ProjectKnowledgeBaseSummaryBlock" Text="No project files yet." FontSize="9.5" Foreground="{DynamicResource DarkSecondaryBrush}" Margin="0,4,0,6" TextWrapping="Wrap"/>
-                                <Border x:Name="DropZone" Background="{DynamicResource NotebookSurfaceBrush}" BorderThickness="1" BorderBrush="{DynamicResource NotebookBorderBrush}"
-                                        CornerRadius="8" Padding="8" Margin="0,0,0,8" AllowDrop="True" Drop="DropZone_Drop" DragOver="DropZone_DragOver">
-                                    <TextBlock Text="Drop files or a project folder here" FontSize="10" Foreground="{DynamicResource PrimaryAccentBrush}" TextAlignment="Center"/>
+                                <TextBlock x:Name="ProjectKnowledgeBaseSummaryBlock" Text="No project files yet." Style="{StaticResource SetupHintStyle}" Margin="0,4,0,10"/>
+                                <Border x:Name="DropZone" Background="{DynamicResource NotebookBackgroundBrush}" CornerRadius="8"
+                                        AllowDrop="True" Drop="DropZone_Drop" DragOver="DropZone_DragOver">
+                                    <Grid>
+                                        <Rectangle RadiusX="8" RadiusY="8" Stroke="{DynamicResource BorderStrongBrush}" StrokeThickness="1" StrokeDashArray="4 3" SnapsToDevicePixels="True"/>
+                                        <StackPanel Margin="12,14" HorizontalAlignment="Center">
+                                            <TextBlock Text="Drop files or a folder here" FontSize="11.5" Foreground="{DynamicResource NotebookTextBrush}" HorizontalAlignment="Center"/>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,5,0,0">
+                                                <TextBlock Text="or add" Style="{StaticResource SetupHintStyle}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                                <Button Content="files" Click="BrowseFiles_Click" Style="{StaticResource SetupLinkButtonStyle}" AutomationProperties.Name="Add files"/>
+                                                <TextBlock Text="or" Style="{StaticResource SetupHintStyle}" Margin="6,0" VerticalAlignment="Center"/>
+                                                <Button Content="a folder" Click="BrowseProjectFolder_Click" Style="{StaticResource SetupLinkButtonStyle}" AutomationProperties.Name="Add folder"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Grid>
                                 </Border>
-                                <UniformGrid Columns="2">
-                                    <Button Content="+ Add files" Click="BrowseFiles_Click" Height="28" Margin="0,0,4,0" Style="{StaticResource SubtleButtonStyle}"/>
-                                    <Button Content="+ Add folder" Click="BrowseProjectFolder_Click" Height="28" Margin="4,0,0,0" Style="{StaticResource SubtleButtonStyle}"/>
-                                </UniformGrid>
                             </StackPanel>
                         </Border>
 
