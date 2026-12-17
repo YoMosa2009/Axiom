@@ -3209,7 +3209,7 @@ namespace Malx_AI
                 : (int)Math.Max(512, CtxSlider?.Value ?? 2048);
             double pct = context <= 0 ? 0 : Math.Clamp(used * 100d / context, 0, 100);
             TokenUsageProgressBar.Value = pct;
-            TokenUsageLabel.Text = $"{used:N0} / {context:N0} tok ({pct:F0}%)";
+            TokenUsageLabel.Text = $"{pct:F0}% context";
             TokenUsagePanel.ToolTip = _cloudModeActive
                 ? hasProviderBaseline
                     ? $"{used:N0} of {context:N0} cloud context tokens used, based on the provider's last exact count plus any newer local estimate."

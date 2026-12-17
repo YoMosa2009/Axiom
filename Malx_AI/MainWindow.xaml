@@ -1248,63 +1248,41 @@
                 <!-- Header -->
                 <Border x:Name="ChatHeaderBorder" DockPanel.Dock="Top" BorderThickness="0" Padding="28,14,28,4" Background="Transparent">
                     <StackPanel>
-                        <TextBlock x:Name="HeaderModelName" Text="No Model Loaded" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" 
-                                   FontFamily="{DynamicResource AppUiFont}" Margin="0,0,0,0"/>
-                        <Border x:Name="CloudContextNoticeBorder"
-                                Visibility="Collapsed"
-                                 Margin="0,8,0,0"
-                                Padding="10,6"
-                                Background="{DynamicResource NotebookSurfaceBrush}"
-                                BorderBrush="{DynamicResource NotebookBorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                HorizontalAlignment="Left">
-                            <TextBlock x:Name="CloudContextNoticeText"
-                                       Text=""
-                                       FontSize="10"
-                                       Foreground="{DynamicResource MutedTextBrush}"
-                                       FontFamily="{DynamicResource AppUiFont}"/>
-                        </Border>
+                        <!-- One quiet line: the model, then a slim context meter. Details are in the tooltip. -->
+                        <WrapPanel Orientation="Horizontal">
+                        <TextBlock x:Name="HeaderModelName" Text="No Model Loaded" FontSize="12" Foreground="{DynamicResource MutedTextBrush}"
+                                   FontFamily="{DynamicResource AppUiFont}" VerticalAlignment="Center" Margin="0,0,14,0"/>
                         <Border x:Name="TokenUsagePanel"
-                                Margin="0,8,0,0"
-                                Padding="10,8"
-                                Width="360"
+                                Margin="0"
+                                Padding="0"
+                                VerticalAlignment="Center"
                                 HorizontalAlignment="Left"
-                                Background="{DynamicResource SurfaceSunkenBrush}"
-                                BorderBrush="{DynamicResource NotebookBorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="10">
+                                Background="Transparent">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="4"/>
+                                    <RowDefinition Height="0"/>
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
 
-                                <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,5">
-                                    <TextBlock Text="Context"
-                                               DockPanel.Dock="Left"
-                                               FontSize="10"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource DarkSecondaryBrush}"
-                                               FontFamily="{DynamicResource AppUiFont}"/>
+                                <StackPanel Grid.Row="0" Orientation="Horizontal">
+                                    <ProgressBar x:Name="TokenUsageProgressBar"
+                                                 Width="44"
+                                                 Minimum="0"
+                                                 Maximum="100"
+                                                 Value="0"
+                                                 VerticalAlignment="Center"
+                                                 Style="{StaticResource TokenMeterProgressBarStyle}"/>
                                     <TextBlock x:Name="TokenUsageLabel"
-                                               Text="0 / 0 tok"
-                                               DockPanel.Dock="Right"
-                                               FontSize="10"
+                                               Text="0% context"
+                                               Margin="7,0,0,0"
+                                               VerticalAlignment="Center"
+                                               FontSize="11"
                                                Foreground="{DynamicResource MutedTextBrush}"
-                                               FontFamily="{DynamicResource AppUiFont}"
-                                               TextTrimming="CharacterEllipsis"/>
-                                </DockPanel>
-
-                                <ProgressBar x:Name="TokenUsageProgressBar"
-                                             Grid.Row="1"
-                                             Minimum="0"
-                                             Maximum="100"
-                                             Value="0"
-                                             Style="{StaticResource TokenMeterProgressBarStyle}"/>
+                                               FontFamily="{DynamicResource AppUiFont}"/>
+                                </StackPanel>
 
                                 <StackPanel x:Name="CompactionHealthGrid" Grid.Row="2" Margin="0,8,0,0" Visibility="Collapsed">
                                     <DockPanel LastChildFill="False" Margin="0,0,0,5">
@@ -1349,6 +1327,22 @@
                                                Foreground="{DynamicResource MutedTextBrush}" FontFamily="{DynamicResource AppUiFont}" TextTrimming="CharacterEllipsis"/>
                                 </DockPanel>
                             </Grid>
+                        </Border>
+                        </WrapPanel>
+                        <Border x:Name="CloudContextNoticeBorder"
+                                Visibility="Collapsed"
+                                 Margin="0,8,0,0"
+                                Padding="10,6"
+                                Background="{DynamicResource NotebookSurfaceBrush}"
+                                BorderBrush="{DynamicResource NotebookBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                HorizontalAlignment="Left">
+                            <TextBlock x:Name="CloudContextNoticeText"
+                                       Text=""
+                                       FontSize="10"
+                                       Foreground="{DynamicResource MutedTextBrush}"
+                                       FontFamily="{DynamicResource AppUiFont}"/>
                         </Border>
                     </StackPanel>
                 </Border>
@@ -1413,7 +1407,11 @@
                             </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
                                     <DataTemplate>
-                                        <Grid Width="{Binding ActualWidth, ElementName=InputContainerBorder}" HorizontalAlignment="Center">
+                                        <Grid x:Name="MessageRoot" Width="{Binding ActualWidth, ElementName=InputContainerBorder}" HorizontalAlignment="Center" Background="Transparent">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
                                         <Border x:Name="BubbleBorder" CornerRadius="12" Padding="16,10" Margin="0,4"
                                                 MaxWidth="720">
                                             <StackPanel>
@@ -1563,7 +1561,10 @@
                                                                            IsHtmlRenderingEnabled="False"
                                                                            HorizontalAlignment="Stretch"
                                                                            Visibility="Collapsed"/>
-                                                <WrapPanel x:Name="ActionButtonPanel" HorizontalAlignment="Right" Margin="0,6,0,0" Visibility="Collapsed">
+                                            </StackPanel>
+                                        </Border>
+                                        <!-- Actions sit under the message, outside the bubble (shown on hover for your messages). -->
+                                                <WrapPanel x:Name="ActionButtonPanel" Grid.Row="1" HorizontalAlignment="Right" Margin="0,4,8,0" Visibility="Collapsed">
                                                     <!-- The model's name sits quietly with the actions; the answer itself is just text. -->
                                                     <TextBlock x:Name="ActionModelLabel" Text="{Binding ModelLabel}" FontSize="10" Visibility="Collapsed"
                                                                Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -1583,13 +1584,11 @@
                                                         <Path Style="{StaticResource MessageActionIconPathStyle}" Data="M5.6,5.6 L13.2,5.6 L13.2,13.4 L5.6,13.4 Z M2.8,10.4 L2.8,2.8 L10.4,2.8"/>
                                                     </Button>
                                                 </WrapPanel>
-                                            </StackPanel>
-                                        </Border>
                                         </Grid>
                                         <DataTemplate.Triggers>
                                             <DataTrigger Binding="{Binding Role}" Value="user">
                                                 <Setter TargetName="BubbleBorder" Property="HorizontalAlignment" Value="Right"/>
-                                                <Setter TargetName="BubbleBorder" Property="Margin" Value="80,4,8,4"/>
+                                                <Setter TargetName="BubbleBorder" Property="Margin" Value="80,14,8,0"/>
                                                 <Setter TargetName="BubbleBorder" Property="Padding" Value="16,10"/>
                                                 <Setter TargetName="BubbleBorder" Property="CornerRadius" Value="12"/>
                                                 <Setter TargetName="BubbleBorder" Property="Background" Value="{DynamicResource NotebookSurfaceBrush}"/>
@@ -1601,7 +1600,7 @@
                                             </DataTrigger>
                                             <DataTrigger Binding="{Binding Role}" Value="assistant">
                                                 <Setter TargetName="BubbleBorder" Property="HorizontalAlignment" Value="Left"/>
-                                                <Setter TargetName="BubbleBorder" Property="Margin" Value="8,2,48,2"/>
+                                                <Setter TargetName="BubbleBorder" Property="Margin" Value="8,4,48,0"/>
                                                 <Setter TargetName="BubbleBorder" Property="Padding" Value="4,6"/>
                                                 <Setter TargetName="BubbleBorder" Property="MinWidth" Value="300"/>
                                                 <Setter TargetName="BubbleBorder" Property="MaxWidth" Value="780"/>
@@ -1610,9 +1609,17 @@
                                                 <Setter TargetName="BubbleBorder" Property="BorderThickness" Value="0"/>
                                                 <Setter TargetName="ActionButtonPanel" Property="Visibility" Value="Visible"/>
                                                 <Setter TargetName="ActionButtonPanel" Property="HorizontalAlignment" Value="Left"/>
+                                                <Setter TargetName="ActionButtonPanel" Property="Margin" Value="12,2,48,4"/>
                                                 <Setter TargetName="ActionModelLabel" Property="Visibility" Value="Visible"/>
                                                 <Setter TargetName="RegenerateActionButton" Property="Visibility" Value="Visible"/>
                                             </DataTrigger>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding Role}" Value="user"/>
+                                                    <Condition Binding="{Binding IsMouseOver, ElementName=MessageRoot}" Value="False"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter TargetName="ActionButtonPanel" Property="Opacity" Value="0"/>
+                                            </MultiDataTrigger>
                                             <DataTrigger Binding="{Binding ShouldShowGenerationStatus}" Value="True">
                                                 <Setter TargetName="AssistantGenerationStatusText" Property="Visibility" Value="Visible"/>
                                             </DataTrigger>

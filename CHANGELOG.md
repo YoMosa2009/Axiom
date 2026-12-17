@@ -38,6 +38,8 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
   attachments from the + menu.
 - **Easier to read.** Messages and answers use a larger text size in both chats (Workplace 14, Chat 15.5), and
   your message bubbles have a little more room around the text.
+- **Cleaner Chat.** The model name and a slim context meter share one quiet line at the top instead of a card, and the
+  edit and copy buttons for your messages sit under the bubble and appear on hover. Messages have more even spacing.
 - **A narrower conversation.** Workplace's conversation (700 px) and the chat boxes are capped at a comfortable reading width,
   so your messages and the model's answers no longer sit far apart on wide windows.
 - **Talk to @ComputerUse.** Turn on the mic in the Computer Use panel and speak while it works: give updates,

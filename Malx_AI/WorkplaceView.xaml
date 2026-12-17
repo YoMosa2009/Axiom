@@ -1155,7 +1155,7 @@
                         <DataTemplate>
                             <!-- The model's output is plain text on the chat background, in the theme's colours (no bubble);
                                  the user's own message keeps a compact right-aligned bubble. -->
-                            <Border x:Name="CardShell" Margin="4,3,20,3" Padding="4,4,4,0" CornerRadius="12"
+                            <Border x:Name="CardShell" Margin="4,8,20,4" Padding="4,4,4,0" CornerRadius="12"
                                     HorizontalAlignment="Stretch" MinWidth="0" MaxWidth="700"
                                     Background="Transparent" BorderBrush="Transparent" BorderThickness="0">
                                 <StackPanel>
@@ -1453,7 +1453,7 @@
                                     <Setter TargetName="CardShell" Property="HorizontalAlignment" Value="Right"/>
                                     <Setter TargetName="CardShell" Property="MinWidth" Value="0"/>
                                     <Setter TargetName="CardShell" Property="MaxWidth" Value="640"/>
-                                    <Setter TargetName="CardShell" Property="Margin" Value="80,4,8,4"/>
+                                    <Setter TargetName="CardShell" Property="Margin" Value="80,10,8,4"/>
                                     <Setter TargetName="CardShell" Property="Padding" Value="15,10"/>
                                     <Setter TargetName="CardShell" Property="CornerRadius" Value="12"/>
                                     <Setter TargetName="CardShell" Property="Background" Value="{DynamicResource NotebookSurfaceBrush}"/>
