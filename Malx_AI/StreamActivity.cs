@@ -43,37 +43,6 @@ namespace Malx_AI
     /// minutes shows its thinking live instead of a bare "Thinking 280s" (owner run, 2026-12-16:
     /// a 5-minute thinking turn looked stalled and was stopped).
     /// </summary>
-    /// <summary>
-    /// How long one write_file or append_file call may keep streaming before the transport stops it
-    /// and returns what arrived, so its complete lines can be kept (see <see cref="Agent.PartialFileWrite"/>).
-    /// A limit in time, not size: a fast model writing a large file is never stopped, only one that
-    /// would otherwise spend minutes on a single call and then lose it all. Set per agent turn.
-    /// </summary>
-    internal static class WriteTimeCap
-    {
-        private static readonly AsyncLocal<TimeSpan> Cap = new();
-
-        public static TimeSpan Current => Cap.Value;
-
-        public static IDisposable Use(TimeSpan limit)
-        {
-            TimeSpan previous = Cap.Value;
-            Cap.Value = limit;
-            return new Restore(previous);
-        }
-
-        public static bool Exceeded(string toolName, TimeSpan writing)
-            => Cap.Value > TimeSpan.Zero
-               && writing > Cap.Value
-               && (string.Equals(toolName, "write_file", StringComparison.OrdinalIgnoreCase)
-                   || string.Equals(toolName, "append_file", StringComparison.OrdinalIgnoreCase));
-
-        private sealed class Restore(TimeSpan previous) : IDisposable
-        {
-            public void Dispose() => Cap.Value = previous;
-        }
-    }
-
     internal static class ReasoningStream
     {
         private static readonly AsyncLocal<Action<string>?> Listener = new();
@@ -126,7 +95,8 @@ namespace Malx_AI
             // How much a turn may think before acting. Some self-hosted models think regardless of
             // the thinking switch; one spent 7.5 minutes (28,000 characters) designing a wind-tunnel
             // simulator at Medium, hit the output limit with no tool call, and started over (owner
-            // run, 2026-12-17). Past this budget the turn is stopped and the model is told to act.
+            // run, 2026-12-17). Past this budget a cloud turn is stopped and the model is told to act; a
+            // self-hosted turn is not stopped (the server would keep generating), its own output limit ends it.
             int thinkingChars = effort switch
             {
                 EffortLevel.Light => 6_000,
@@ -135,35 +105,9 @@ namespace Malx_AI
                 EffortLevel.ExtraHigh => 30_000,
                 _ => 0
             };
-            // The same budget in time, for slow servers: 12,000 characters took over three minutes
-            // on a self-hosted model, all of it before the first action of every task.
-            TimeSpan thinkingTime = effort switch
-            {
-                EffortLevel.Light => TimeSpan.FromSeconds(45),
-                EffortLevel.Medium => TimeSpan.FromSeconds(90),
-                EffortLevel.High => TimeSpan.FromMinutes(3),
-                EffortLevel.ExtraHigh => TimeSpan.FromMinutes(5),
-                _ => TimeSpan.Zero
-            };
-            // How long one file write may stream. Kept well inside the turn's total, which would
-            // otherwise cancel the write and lose all of it.
-            TimeSpan writeTime = effort switch
-            {
-                EffortLevel.Light => TimeSpan.FromMinutes(2),
-                EffortLevel.Medium => TimeSpan.FromMinutes(3),
-                EffortLevel.High => TimeSpan.FromMinutes(4),
-                _ => TimeSpan.FromMinutes(5)
-            };
-            if (writeTime > total - TimeSpan.FromMinutes(1))
-                writeTime = total - TimeSpan.FromMinutes(1);
-            return new AgentTurnLimits(idle, total) { ThinkingChars = thinkingChars, ThinkingTime = thinkingTime, WriteTime = writeTime };
+            return new AgentTurnLimits(idle, total) { ThinkingChars = thinkingChars };
         }
 
-        /// <summary>How long one write_file/append_file call may stream before its complete lines are kept and it is stopped; zero for no limit.</summary>
-        public TimeSpan WriteTime { get; init; }
-
-        /// <summary>How long a turn may stream reasoning before it must act; zero for no limit.</summary>
-        public TimeSpan ThinkingTime { get; init; }
 
         /// <summary>Characters of reasoning a turn may stream before it must act; 0 for no limit.</summary>
         public int ThinkingChars { get; init; }

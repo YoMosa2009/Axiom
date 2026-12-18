@@ -93,14 +93,15 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
 
 - **A Workplace task that only planned now gets started.** Some models spent a whole step thinking (one spent
   7.5 minutes designing an app), ran out of room before taking any action, and then started the same plan again.
-  Each step now has a thinking budget, in length and in time, set by the effort level (Medium: about 90 seconds).
-  Past it, the model gets its plan back and works the rest of that task with thinking switched off, so it acts
-  instead of planning again. Models that keep reasoning with thinking switched off get a much tighter budget for
-  the rest of that task.
-- **A long file write is no longer thrown away.** A slow model writing a whole app in one go could run for minutes,
-  hit its output limit, and lose all of it. Now a write cut off by the output limit, or still going after a few
-  minutes (3 at Medium), keeps its complete lines, and the model is told the file is incomplete and to continue it in
-  parts. Fast models writing large files are not affected. Only new files and appends, never edits.
+  Now a step that ends with only thinking hands the model back where its thinking ended, and it is told to treat
+  that as decided and take the first step. Cloud models also have a thinking budget per step, set by the effort
+  level. Hybrid Local steps are never cut off mid-thought: your server would keep generating the abandoned request
+  and the next step would wait behind it, so the server's own output limit ends a long step instead.
+- **Hybrid Local servers are asked for low thinking in every form they understand** (both enable_thinking and
+  reasoning_effort) when thinking is off, and a stalled request is no longer sent a second time straight away.
+- **A long file write is no longer thrown away.** A model writing a whole app in one go could hit its output limit
+  and lose all of it. Now the complete lines are kept and the model is told the file is incomplete and to continue
+  it in parts. Only new files and appends, never edits.
 - **No more task-tracker files in your folders.** Workplace kept its task notes (AXIOM_TASK_TRACKER.md and a .bak
   copy) in the folder it was working in, which could be the root of a drive. They now live in Axiom's own data
   folder, and old ones are moved there the next time a session opens that folder.

@@ -1812,7 +1812,6 @@ namespace Malx_AI
             int consecutivePadDeltas = 0;
             bool padDegenerationDetected = false;
             bool streamStalled = false;
-            DateTime? toolCallStartedUtc = null;
             string providerStreamError = string.Empty;
             bool nonRetryableCustomStreamError = false;
             string firstStreamLineSample = string.Empty;
@@ -2051,21 +2050,6 @@ namespace Malx_AI
                         onToolCallProgress(current.Name.ToString(), current.Arguments.Length);
                     }
 
-                    // A whole app in one write_file ran 8 minutes on a slow self-hosted model, hit
-                    // the output limit and was thrown away. A write still streaming past the agent's
-                    // time limit is stopped and returned as it stands, so its complete lines can be
-                    // kept. Fast models finish long before the limit and are never affected.
-                    if (toolCallAccumulators.Count > 0)
-                    {
-                        if (toolCallStartedUtc == null)
-                            toolCallStartedUtc = DateTime.UtcNow;
-                        StreamingToolCallAccumulator writing = toolCallAccumulators[toolCallAccumulators.Keys.Max()];
-                        if (WriteTimeCap.Exceeded(writing.Name.ToString(), DateTime.UtcNow - toolCallStartedUtc.Value))
-                        {
-                            cutOffByLimit = true;
-                            break;
-                        }
-                    }
 
                     if (!anyDeltaReceived
                         && (textBuilder.Length > 0 || reasoningBuilder.Length > 0 || toolCallAccumulators.Count > 0))
@@ -2118,7 +2102,10 @@ namespace Malx_AI
                         await BackendLogService.LogEventAsync(
                             "OpenRouterStreamDegeneration",
                             $"Model:{requestedModelProfile.AliasLabel}\nKind:{failureKind}\nError:{Truncate(providerStreamError, 300)}\nFallback:disabled\nSameModelRetry:{sameModelStreamRetries}\nFirstLine:{firstStreamLineSample}");
-                        if (sameModelStreamRetries < 1)
+                        // Not for a self-hosted server: a stall there usually means the request is queued
+                        // behind other work, and a second copy only lengthens that queue (the first
+                        // keeps running after Axiom hangs up). The agent's own retry waits first.
+                        if (sameModelStreamRetries < 1 && !requestedModelProfile.IsCustomEndpoint)
                         {
                             return await SendMessageStreamInternalAsync(messages, systemPrompt, thinkingEnabled, requestedModelProfile.AliasId, tools, onToken, attemptedModelIds, cancellationToken, displayModelLabel, maxTokensOverride, stopSequences, allowModelFallback: false, sameModelStreamRetries: sameModelStreamRetries + 1, onToolCallProgress: onToolCallProgress, disableToolCalls: disableToolCalls);
                         }
@@ -2392,9 +2379,11 @@ namespace Malx_AI
             {
                 // A server that lists reasoning_effort controls thinking, so say "off" plainly
                 // instead of leaving it to the server's own default for the loaded model.
-                payload["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false };
-                // Templates that read reasoning_effort instead of enable_thinking ignored the line
-                // above and kept thinking at length on every step (owner runs, 2026-12-17).
+                // Templates differ in which switch they read: Qwen-style ones read enable_thinking,
+                // gpt-oss-style ones read reasoning_effort (and cannot turn thinking off, only down).
+                // A model kept thinking at length with only the first sent (owner runs, 2026-12-17),
+                // so both go; a template ignores a variable it does not use.
+                payload["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false, ["reasoning_effort"] = "low" };
                 if (_customEndpointSupportsReasoningEffort)
                     payload["reasoning_effort"] = "low";
             }

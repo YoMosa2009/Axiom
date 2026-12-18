@@ -302,29 +302,28 @@ namespace Malx_AI.Agent
                     Interlocked.CompareExchange(ref _turnFirstOutputTicks, DateTime.UtcNow.Ticks, 0);
                 });
                 long reasoningChars = 0;
-                long reasoningStartTicks = 0;
                 bool overthought = false;
-                var planHead = new System.Text.StringBuilder();
+                var plan = new System.Text.StringBuilder();
+                // A self-hosted server keeps generating after Axiom hangs up (see HybridLocalTurnMaxTokens),
+                // so stopping a turn there leaves the GPU busy with the abandoned request and the next
+                // one queues behind it. Cutting off planning that way made every later step slower,
+                // until the model could not finish anything (owner run, 2026-12-17, 4:43 PM). There the
+                // server's own output limit ends a long think instead; only cloud turns are cut short.
+                bool mayCutShort = !_service.IsCustomEndpointModel(_modelId);
                 using IDisposable reasoningFeed = ReasoningStream.Use(delta =>
                 {
                     OnReasoning?.Invoke(delta);
-                    lock (planHead)
+                    lock (plan)
                     {
-                        if (planHead.Length < OverthinkPlanChars)
-                            planHead.Append(delta);
+                        if (plan.Length < MaxPlanKeptChars)
+                            plan.Append(delta);
                     }
                     long total = Interlocked.Add(ref reasoningChars, delta.Length);
-                    long startedTicks = Interlocked.CompareExchange(ref reasoningStartTicks, DateTime.UtcNow.Ticks, 0);
-                    TimeSpan thought = startedTicks == 0 ? TimeSpan.Zero : DateTime.UtcNow - new DateTime(startedTicks, DateTimeKind.Utc);
-                    (int charBudget, TimeSpan timeBudget) = ThinkingBudget();
-                    bool tooMuch = charBudget > 0 && total > charBudget;
-                    bool tooLong = timeBudget > TimeSpan.Zero && thought > timeBudget;
-                    if ((tooMuch || tooLong) && !_composingToolCall && !overthought)
+                    int charBudget = ThinkingBudgetChars();
+                    if (mayCutShort && charBudget > 0 && total > charBudget && !_composingToolCall && !overthought)
                     {
                         overthought = true;
-                        stopReason = tooMuch
-                            ? $"thought for {total:N0} characters without acting"
-                            : $"thought for {thought.TotalSeconds:0} seconds without acting";
+                        stopReason = $"thought for {total:N0} characters without acting";
                         try { deadline.Cancel(); } catch (ObjectDisposedException) { }
                     }
                 });
@@ -357,10 +356,10 @@ namespace Malx_AI.Agent
                             + "Send \"continue\" to try again, or ask for a smaller first step.");
                     }
                     OnWaiting?.Invoke("Planning ran long - asking the model to start");
-                    string plan;
-                    lock (planHead)
-                        plan = planHead.ToString();
-                    return AgentModelReply.Malformed(OverthinkGuidance(plan));
+                    string thought;
+                    lock (plan)
+                        thought = plan.ToString();
+                    return AgentModelReply.Malformed(OverthinkGuidance(thought));
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested)
                 {
@@ -512,18 +511,20 @@ namespace Malx_AI.Agent
         /// </summary>
         private bool _overthoughtThisRun => _actWithoutThinking;
 
-        /// <summary>Thinking budget for this turn: the effort's, or the tight one after an overthink.</summary>
-        internal (int Chars, TimeSpan Time) ThinkingBudget()
+        /// <summary>
+        /// Thinking budget (characters) for this cloud turn: the effort's, or a tighter one after an
+        /// overthink. Measured in characters, not seconds: on a busy server most of a turn's time is
+        /// spent waiting, and a 25-second limit stopped turns that had thought for 300 characters.
+        /// </summary>
+        internal int ThinkingBudgetChars()
         {
             if (!_overthoughtThisRun)
-                return (Limits.ThinkingChars, Limits.ThinkingTime);
+                return Limits.ThinkingChars;
             int chars = Limits.ThinkingChars > 0 ? Math.Min(Limits.ThinkingChars, TightThinkingChars) : TightThinkingChars;
-            TimeSpan time = Limits.ThinkingTime > TimeSpan.Zero && Limits.ThinkingTime < TightThinkingTime ? Limits.ThinkingTime : TightThinkingTime;
-            return (chars, time);
+            return chars;
         }
 
-        internal const int TightThinkingChars = 2_500;
-        internal static readonly TimeSpan TightThinkingTime = TimeSpan.FromSeconds(25);
+        internal const int TightThinkingChars = 4_000;
 
         /// <summary>Decides whether a write target already exists. Relative paths are resolved by the host.</summary>
         public Func<string, bool>? TargetExists { get; init; }
@@ -569,20 +570,31 @@ namespace Malx_AI.Agent
                + (lastLine.Length > 200 ? lastLine[..200] : lastLine);
 
         /// <summary>How much of a stopped turn's plan is handed back to the model.</summary>
-        internal const int OverthinkPlanChars = 1_200;
+        internal const int OverthinkPlanChars = 2_500;
 
         /// <summary>What the model is told after it planned at length without calling a tool.</summary>
-        internal static string OverthinkGuidance(string plan)
+        /// <summary>
+        /// What the model is told after a step that only planned. It gets back where its thinking
+        /// ENDED, not where it began: the beginning is the open question ("which approach?"), so
+        /// handing that back made it weigh the same options again on every step, while the end
+        /// holds what it had settled on.
+        /// </summary>
+        internal static string OverthinkGuidance(string thought)
         {
-            string head = (plan ?? string.Empty).Trim();
-            if (head.Length > OverthinkPlanChars)
-                head = head[..OverthinkPlanChars].TrimEnd() + " …";
-            return "You spent this step planning and did not call a tool, so nothing happened yet. "
-                + "Do not plan again. Take the first concrete step now with a tool call (for a new app: create "
-                + "the folder and write the first file; a large file goes in parts, write_file for the first "
-                + "~150 lines, then append_file). Keep the design simple and improve it in later steps."
-                + (head.Length > 0 ? "\n\nYour plan so far:\n" + head : string.Empty);
+            string text = (thought ?? string.Empty).Trim();
+            string ending = text.Length > OverthinkPlanChars
+                ? "… " + text[^OverthinkPlanChars..].TrimStart()
+                : text;
+            return "You spent this step thinking and did not call a tool, so nothing happened yet. "
+                + "Your thinking so far is below; treat what it settled on as decided and do not reconsider it. "
+                + "Take the first concrete step now with a tool call (for a new app: create the folder and write "
+                + "the first file; a large file goes in parts, write_file for the first ~150 lines, then "
+                + "append_file). A simple version that works comes first; improve it in later steps."
+                + (ending.Length > 0 ? "\n\nWhere your thinking ended:\n" + ending : string.Empty);
         }
+
+        /// <summary>How much of a long think is kept to hand back (its ending is what is sent).</summary>
+        private const int MaxPlanKeptChars = 200_000;
 
         internal static string SlowTurnGuidance(string reason)
             => $"Your last step {reason} and was stopped before it finished, so that tool call did not run. "
@@ -629,7 +641,6 @@ namespace Malx_AI.Agent
                     // (then hit the body-read timeout). Streaming keeps the connection observably
                     // alive and lets the UI show the tool call as it forms. The Workplace runs on
                     // exactly one model, so there is no cross-model fallback here.
-                    using IDisposable writeCap = WriteTimeCap.Use(Limits.WriteTime);
                     OpenRouterChatResponse response = await _service.SendConversationStreamAsync(
                         _messages,
                         _systemPrompt,
