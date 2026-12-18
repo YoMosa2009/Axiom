@@ -39,6 +39,37 @@ namespace Malx_AI
     }
 
     /// <summary>
+    /// Lets a caller watch a streamed reply's reasoning as it arrives, so a model that thinks for
+    /// minutes shows its thinking live instead of a bare "Thinking 280s" (owner run, 2026-12-16:
+    /// a 5-minute thinking turn looked stalled and was stopped).
+    /// </summary>
+    internal static class ReasoningStream
+    {
+        private static readonly AsyncLocal<Action<string>?> Listener = new();
+
+        public static IDisposable Use(Action<string> onReasoning)
+        {
+            Action<string>? previous = Listener.Value;
+            Listener.Value = onReasoning;
+            return new Restore(previous);
+        }
+
+        /// <summary>Called by the transport with each new piece of reasoning.</summary>
+        public static void Report(string delta)
+        {
+            if (string.IsNullOrEmpty(delta))
+                return;
+            try { Listener.Value?.Invoke(delta); }
+            catch { /* a listener failure must never break the stream */ }
+        }
+
+        private sealed class Restore(Action<string>? previous) : IDisposable
+        {
+            public void Dispose() => Listener.Value = previous;
+        }
+    }
+
+    /// <summary>
     /// How long an agent turn may run. A turn is stopped when the model has been silent for
     /// <see cref="Idle"/> (nothing streamed, which on servers that hide thinking or send a tool
     /// call only when complete also covers the wait for the first chunk), or after
@@ -61,8 +92,25 @@ namespace Malx_AI
                 EffortLevel.ExtraHigh => TimeSpan.FromMinutes(20),
                 _ => TimeSpan.FromMinutes(25)
             };
-            return new AgentTurnLimits(idle, total);
+            // How much a turn may think before acting. Some self-hosted models think regardless of
+            // the thinking switch; one spent 7.5 minutes (28,000 characters) designing a wind-tunnel
+            // simulator at Medium, hit the output limit with no tool call, and started over (owner
+            // run, 2026-12-17). Past this budget a cloud turn is stopped and the model is told to act; a
+            // self-hosted turn is not stopped (the server would keep generating), its own output limit ends it.
+            int thinkingChars = effort switch
+            {
+                EffortLevel.Light => 6_000,
+                EffortLevel.Medium => 12_000,
+                EffortLevel.High => 20_000,
+                EffortLevel.ExtraHigh => 30_000,
+                _ => 0
+            };
+            return new AgentTurnLimits(idle, total) { ThinkingChars = thinkingChars };
         }
+
+
+        /// <summary>Characters of reasoning a turn may stream before it must act; 0 for no limit.</summary>
+        public int ThinkingChars { get; init; }
 
         /// <summary>Plain wording for the run card and the chat when a turn is stopped.</summary>
         public static string Describe(TimeSpan span)

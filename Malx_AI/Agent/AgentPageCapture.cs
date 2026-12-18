@@ -80,7 +80,12 @@ namespace Malx_AI.Agent
                 if (process.ExitCode != 0 || !File.Exists(png))
                     throw new InvalidOperationException(
                         $"The background browser could not render the page (exit code {process.ExitCode}). "
-                        + (uri.IsFile ? "" : "If the page comes from a local server, check that the server is running and answers this URL. ")
+                        // A live Hybrid run on 2026-12-17 spent seven minutes and 20 steps working round
+                        // this (downloading three.js, starting a server) for a page that was fine.
+                        + (uri.IsFile
+                            ? "The capture browser failed, not necessarily the page. Do not rebuild the page, download libraries or start a server "
+                                + "to work round it: check the file another way (read it back, or a syntax check) and finish, saying the visual check could not run. "
+                            : "If the page comes from a local server, check that the server is running and answers this URL. ")
                         + "No desktop windows were changed.");
                 byte[] bytes = await File.ReadAllBytesAsync(png, deadline.Token).ConfigureAwait(false);
                 if (bytes.Length < 24 || !bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))

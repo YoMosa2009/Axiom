@@ -48,7 +48,10 @@ namespace Malx_AI.Agent
         {
             _service = service ?? throw new ArgumentNullException(nameof(service));
             _modelId = modelId;
-            _systemPrompt = systemPrompt;
+            // Reminders about tools this model has often called wrongly. Fixed for the whole run,
+            // so the system prompt stays one cacheable prefix.
+            string toolHabits = CloudToolReliability.BuildHints(modelId, AgentToolNames.All);
+            _systemPrompt = toolHabits.Length == 0 ? systemPrompt : systemPrompt + "\n\n" + toolHabits;
             _imageDataUrls = imageDataUrls;
             _thinkingEnabled = thinkingEnabled;
 
@@ -84,11 +87,85 @@ namespace Malx_AI.Agent
 
         public bool IsComposingToolCall => _composingToolCall;
 
+        // When the current turn first streamed anything (thinking, text or a call), or 0.
+        private long _turnFirstOutputTicks;
+
+        /// <summary>A turn that has streamed for this long is let finish before a user message is read.</summary>
+        internal static readonly TimeSpan DeepTurnThreshold = TimeSpan.FromSeconds(20);
+
+        public bool IsDeepInTurn
+        {
+            get
+            {
+                long first = Interlocked.Read(ref _turnFirstOutputTicks);
+                return first != 0 && TimeSpan.FromTicks(DateTime.UtcNow.Ticks - first) >= DeepTurnThreshold;
+            }
+        }
+
+        /// <summary>Each piece of the model's reasoning as it streams (the UI shows it live).</summary>
+        public Action<string>? OnReasoning { get; set; }
+
         public async Task<AgentModelReply> NextAsync(string goal, IReadOnlyList<AgentExchange> history, CancellationToken token)
         {
             _composingToolCall = false;
+            Interlocked.Exchange(ref _turnFirstOutputTicks, 0);
+            if (_rebuildPending)
+                _batchedCalls.Clear();
             SyncMessages(goal, history);
+
+            // The rest of a batch of reads from the last reply runs without another request,
+            // unless something interrupted it: the user wrote, or a read was refused or failed.
+            if (_batchedCalls.Count > 0)
+            {
+                AgentExchange? last = history.Count > 0 ? history[^1] : null;
+                bool interrupted = last == null
+                    || last.Call.Tool.StartsWith('(')
+                    || last.Observation.StartsWith("Blocked", StringComparison.OrdinalIgnoreCase)
+                    || last.Observation.StartsWith("Refused", StringComparison.OrdinalIgnoreCase);
+                if (interrupted)
+                {
+                    _batchedCalls.Clear();
+                }
+                else
+                {
+                    (OpenRouterToolCall nativeCall, AgentToolCall parsed) = _batchedCalls.Dequeue();
+                    _pendingToolCall = nativeCall;
+                    _pendingReasoning = null;
+                    return AgentModelReply.Tool(parsed);
+                }
+            }
+
             return await NextAfterSyncAsync(token).ConfigureAwait(false);
+        }
+
+        private readonly Queue<(OpenRouterToolCall Call, AgentToolCall Parsed)> _batchedCalls = new();
+
+        /// <summary>
+        /// Keeps the other calls of a reply that asked for several reads at once. Until now
+        /// every call after the first was dropped and the model had to ask for it again, one
+        /// request each. Only a reply made entirely of reads is batched.
+        /// </summary>
+        private void QueueBatchedReads(IReadOnlyList<OpenRouterToolCall>? toolCalls)
+        {
+            _batchedCalls.Clear();
+            foreach (var entry in SelectBatchedReads(toolCalls))
+                _batchedCalls.Enqueue(entry);
+        }
+
+        /// <summary>The calls after the first that may run without another request, in order.</summary>
+        internal static List<(OpenRouterToolCall Call, AgentToolCall Parsed)> SelectBatchedReads(IReadOnlyList<OpenRouterToolCall>? toolCalls)
+        {
+            var batch = new List<(OpenRouterToolCall, AgentToolCall)>();
+            if (toolCalls == null || toolCalls.Count < 2 || !toolCalls.All(c => AgentToolNames.IsBatchable(c?.Name)))
+                return batch;
+
+            foreach (OpenRouterToolCall extra in toolCalls.Skip(1).Take(AgentToolNames.MaxBatchedCalls))
+            {
+                if (!TryReadArguments(extra.ArgumentsJson, out Dictionary<string, string> extraArguments, out _))
+                    break;
+                batch.Add((extra, new AgentToolCall(extra.Name.ToLowerInvariant(), extraArguments)));
+            }
+            return batch;
         }
 
         /// <summary>Brings the conversation sent to the provider up to date with the session's history.</summary>
@@ -210,7 +287,7 @@ namespace Malx_AI.Agent
 
         private async Task<AgentModelReply> NextAfterSyncAsync(CancellationToken token)
         {
-            OpenRouterChatResponse? response;
+            OpenRouterChatResponse? response = null;
             // A turn is stopped only when the model goes quiet for Limits.Idle, or runs past
             // Limits.Total. A fixed 3-minute deadline killed healthy turns: at Ultra a Hybrid
             // Local model thinks for minutes and writes whole files at ~30 tok/s.
@@ -219,7 +296,37 @@ namespace Malx_AI.Agent
                 var timer = System.Diagnostics.Stopwatch.StartNew();
                 long lastActivityMs = 0;
                 string? stopReason = null;
-                using IDisposable activity = StreamActivity.Use(() => Interlocked.Exchange(ref lastActivityMs, timer.ElapsedMilliseconds));
+                using IDisposable activity = StreamActivity.Use(() =>
+                {
+                    Interlocked.Exchange(ref lastActivityMs, timer.ElapsedMilliseconds);
+                    Interlocked.CompareExchange(ref _turnFirstOutputTicks, DateTime.UtcNow.Ticks, 0);
+                });
+                long reasoningChars = 0;
+                bool overthought = false;
+                var plan = new System.Text.StringBuilder();
+                // A self-hosted server keeps generating after Axiom hangs up (see HybridLocalTurnMaxTokens),
+                // so stopping a turn there leaves the GPU busy with the abandoned request and the next
+                // one queues behind it. Cutting off planning that way made every later step slower,
+                // until the model could not finish anything (owner run, 2026-12-17, 4:43 PM). There the
+                // server's own output limit ends a long think instead; only cloud turns are cut short.
+                bool mayCutShort = !_service.IsCustomEndpointModel(_modelId);
+                using IDisposable reasoningFeed = ReasoningStream.Use(delta =>
+                {
+                    OnReasoning?.Invoke(delta);
+                    lock (plan)
+                    {
+                        if (plan.Length < MaxPlanKeptChars)
+                            plan.Append(delta);
+                    }
+                    long total = Interlocked.Add(ref reasoningChars, delta.Length);
+                    int charBudget = ThinkingBudgetChars();
+                    if (mayCutShort && charBudget > 0 && total > charBudget && !_composingToolCall && !overthought)
+                    {
+                        overthought = true;
+                        stopReason = $"thought for {total:N0} characters without acting";
+                        try { deadline.Cancel(); } catch (ObjectDisposedException) { }
+                    }
+                });
                 using var watchdog = new Timer(_ =>
                 {
                     long now = timer.ElapsedMilliseconds;
@@ -235,6 +342,24 @@ namespace Malx_AI.Agent
                 {
                     response = await SendWithRetryAsync(deadline.Token).ConfigureAwait(false);
                     _consecutiveTimeouts = 0;
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested && overthought)
+                {
+                    // Not a slow server: the model planned and never acted. Its plan so far is handed
+                    // back so the next turn starts from it instead of thinking it all through again.
+                    _actWithoutThinking = true;
+                    if (++_consecutiveOverthinks >= MaxConsecutiveOverthinks)
+                    {
+                        _consecutiveOverthinks = 0;
+                        throw new AgentStalledException(
+                            "The model kept planning without taking a step, so this run paused. "
+                            + "Send \"continue\" to try again, or ask for a smaller first step.");
+                    }
+                    OnWaiting?.Invoke("Planning ran long - asking the model to start");
+                    string thought;
+                    lock (plan)
+                        thought = plan.ToString();
+                    return AgentModelReply.Malformed(OverthinkGuidance(thought));
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested)
                 {
@@ -258,12 +383,32 @@ namespace Malx_AI.Agent
                 {
                     await BackendLogService.LogEventAsync("ComputerAgent.ModelTurn",
                         $"model:{_modelId} elapsedMs:{timer.ElapsedMilliseconds} deadlineExpired:{deadline.IsCancellationRequested && !token.IsCancellationRequested}"
+                        + $" thinking:{(ThinkingForNextTurnLogged ? "on" : "off")} reasoningChars:{Interlocked.Read(ref reasoningChars)}"
+                        + (_overthoughtThisRun ? " budget:tight" : string.Empty)
+                        + (response?.ToolCalls is { Count: > 0 } calls ? $" toolArgChars:{calls[0].Name}:{calls[0].ArgumentsJson?.Length ?? 0}" : string.Empty)
+                        + (response?.CutOffByLimit == true ? " cut:limit" : string.Empty)
                         + (stopReason != null ? $" reason:{stopReason}" : string.Empty))
                         .ConfigureAwait(false);
                 }
             }
             if (response == null)
             {
+                // Only reasoning came back (the output limit ran out mid-thought). Retrying the same
+                // request repeats the whole think; hand the plan back and ask for the first step.
+                if (_lastTurnReasoningOnly is { Length: > 0 } reasoningOnly)
+                {
+                    _lastTurnReasoningOnly = null;
+                    _actWithoutThinking = true;
+                    if (++_consecutiveOverthinks >= MaxConsecutiveOverthinks)
+                    {
+                        _consecutiveOverthinks = 0;
+                        throw new AgentStalledException(
+                            "The model kept planning without taking a step, so this run paused. "
+                            + "Send \"continue\" to try again, or ask for a smaller first step.");
+                    }
+                    return AgentModelReply.Malformed(OverthinkGuidance(reasoningOnly));
+                }
+
                 if (_lastTurnWasTruncatedToolCall)
                     return AgentModelReply.Malformed(TruncatedToolCallGuidance(null));
 
@@ -280,6 +425,7 @@ namespace Malx_AI.Agent
                     "The model returned nothing usable after several attempts. Try the request again.");
             }
 
+            _consecutiveOverthinks = 0;
             OpenRouterToolCall? toolCall = response.ToolCalls?.FirstOrDefault();
             if (toolCall == null)
             {
@@ -291,17 +437,21 @@ namespace Malx_AI.Agent
                 if (text.Length == 0)
                     return AgentModelReply.Malformed("That reply was empty. Call a tool, or answer the question in words.");
 
-                return AgentModelReply.Answer(text);
+                return AgentModelReply.Answer(text) with { Reasoning = response.Reasoning };
             }
 
             if (!AgentToolNames.IsKnown(toolCall.Name))
             {
+                CloudToolReliability.Record(_modelId, toolCall.Name, CloudToolOutcome.UnknownTool);
                 return AgentModelReply.Malformed(
                     $"'{toolCall.Name}' is not an available tool. Use one of: {string.Join(", ", AgentToolNames.All)}.");
             }
 
             if (!TryReadArguments(toolCall.ArgumentsJson, out Dictionary<string, string> arguments, out string? error))
             {
+                CloudToolReliability.Record(_modelId, toolCall.Name, CloudToolOutcome.InvalidArguments);
+                if (LooksTruncated(toolCall.ArgumentsJson) && TrySalvageCutOffWrite(toolCall, response.Reasoning) is { } salvaged)
+                    return salvaged;
                 // Almost always a call cut off at the output limit mid-way through a file's
                 // content. Resending the same request reproduces it, so ask for smaller parts.
                 return AgentModelReply.Malformed(LooksTruncated(toolCall.ArgumentsJson)
@@ -309,12 +459,15 @@ namespace Malx_AI.Agent
                     : $"The arguments for {toolCall.Name} were not valid JSON: {error}");
             }
 
+            CloudToolReliability.Record(_modelId, toolCall.Name, CloudToolOutcome.Ok);
             _pendingToolCall = toolCall;
             _pendingReasoning = ShouldReturnReasoning(_modelId, _thinkingEnabled) ? ClipReasoning(response.Reasoning) : null;
+            QueueBatchedReads(response.ToolCalls);
             return AgentModelReply.Tool(new AgentToolCall(toolCall.Name.ToLowerInvariant(), arguments)) with
             {
                 Narration = AgentNarration.FromModelText(response.Text) ?? AgentNarration.FromReasoning(response.Reasoning),
-                Said = AgentNarration.ForUser(response.Text)
+                Said = AgentNarration.ForUser(response.Text),
+                Reasoning = response.Reasoning
             };
         }
 
@@ -331,6 +484,118 @@ namespace Malx_AI.Agent
         private int _consecutiveTimeouts;
 
         /// <summary>What the model is told after a step was stopped for taking too long.</summary>
+        private const int MaxConsecutiveOverthinks = 3;
+        private int _consecutiveOverthinks;
+        private string? _lastTurnReasoningOnly;
+
+        /// <summary>
+        /// Set once a step planned without acting, and kept for the rest of the run. Telling the model
+        /// "stop planning" is not enough: with thinking still on it planned the same app again from
+        /// scratch, three times in a row; switched back on after one action, it went straight back to
+        /// re-planning the whole design (owner runs, 2026-12-17). A model that overthinks this task
+        /// therefore works the rest of it with thinking off, which leaves it nothing to do but answer
+        /// or call a tool. Models whose thinking cannot be switched off still meet the thinking budget.
+        /// </summary>
+        private bool _actWithoutThinking;
+
+        /// <summary>Whether this request asks the model to think first.</summary>
+        internal bool ThinkingForNextTurn => _thinkingEnabled && !_actWithoutThinking;
+
+        private bool ThinkingForNextTurnLogged => ThinkingForNextTurn;
+
+        /// <summary>
+        /// Set with <see cref="_actWithoutThinking"/>. Switching thinking off is not enough on its
+        /// own: at Light and Medium it was already off on every request, and the owner's model
+        /// reasoned at length anyway. So once a model has overthought this task, the rest of the
+        /// run also gets a much tighter thinking budget, whatever the server does with the switch.
+        /// </summary>
+        private bool _overthoughtThisRun => _actWithoutThinking;
+
+        /// <summary>
+        /// Thinking budget (characters) for this cloud turn: the effort's, or a tighter one after an
+        /// overthink. Measured in characters, not seconds: on a busy server most of a turn's time is
+        /// spent waiting, and a 25-second limit stopped turns that had thought for 300 characters.
+        /// </summary>
+        internal int ThinkingBudgetChars()
+        {
+            if (!_overthoughtThisRun)
+                return Limits.ThinkingChars;
+            int chars = Limits.ThinkingChars > 0 ? Math.Min(Limits.ThinkingChars, TightThinkingChars) : TightThinkingChars;
+            return chars;
+        }
+
+        internal const int TightThinkingChars = 4_000;
+
+        /// <summary>Decides whether a write target already exists. Relative paths are resolved by the host.</summary>
+        public Func<string, bool>? TargetExists { get; init; }
+
+        /// <summary>
+        /// Keeps the complete lines of a write_file/append_file call that was cut off, instead of
+        /// discarding them. Never for edit_file, never over an existing file with write_file (that
+        /// would replace it with a fragment), and only with at least
+        /// <see cref="PartialFileWrite.MinimumLines"/> whole lines. The model is told plainly that the
+        /// file is incomplete and where to continue.
+        /// </summary>
+        private AgentModelReply? TrySalvageCutOffWrite(OpenRouterToolCall toolCall, string? reasoning)
+        {
+            string tool = toolCall.Name.ToLowerInvariant();
+            if (tool is not (AgentToolNames.WriteFile or AgentToolNames.AppendFile))
+                return null;
+            if (!PartialFileWrite.TryExtract(toolCall.ArgumentsJson, out string path, out string content, out int lines, out string lastLine))
+                return null;
+            if (tool == AgentToolNames.WriteFile)
+            {
+                bool exists = TargetExists != null
+                    ? TargetExists(path)
+                    : !System.IO.Path.IsPathRooted(path) || System.IO.File.Exists(path);
+                if (exists)
+                    return null;
+            }
+
+            var arguments = new Dictionary<string, string> { ["path"] = path, ["content"] = content };
+            var call = new OpenRouterToolCall(toolCall.Id, tool, JsonSerializer.Serialize(arguments));
+            _pendingToolCall = call;
+            _pendingReasoning = ShouldReturnReasoning(_modelId, _thinkingEnabled) ? ClipReasoning(reasoning) : null;
+            return AgentModelReply.Tool(new AgentToolCall(tool, arguments)) with
+            {
+                Narration = $"Saving the first {lines} lines of {System.IO.Path.GetFileName(path)}",
+                Reasoning = reasoning,
+                ObservationNote = PartialWriteNote(tool, path, lines, lastLine)
+            };
+        }
+
+        internal static string PartialWriteNote(string tool, string path, int lines, string lastLine)
+            => $"Partial: your {tool} call for {path} was too long for one call, so only its first {lines} complete lines were saved. "
+               + "The file is INCOMPLETE. Continue it with append_file (about 150 lines per call), starting with the line that comes right after this one:\n"
+               + (lastLine.Length > 200 ? lastLine[..200] : lastLine);
+
+        /// <summary>How much of a stopped turn's plan is handed back to the model.</summary>
+        internal const int OverthinkPlanChars = 2_500;
+
+        /// <summary>What the model is told after it planned at length without calling a tool.</summary>
+        /// <summary>
+        /// What the model is told after a step that only planned. It gets back where its thinking
+        /// ENDED, not where it began: the beginning is the open question ("which approach?"), so
+        /// handing that back made it weigh the same options again on every step, while the end
+        /// holds what it had settled on.
+        /// </summary>
+        internal static string OverthinkGuidance(string thought)
+        {
+            string text = (thought ?? string.Empty).Trim();
+            string ending = text.Length > OverthinkPlanChars
+                ? "… " + text[^OverthinkPlanChars..].TrimStart()
+                : text;
+            return "You spent this step thinking and did not call a tool, so nothing happened yet. "
+                + "Your thinking so far is below; treat what it settled on as decided and do not reconsider it. "
+                + "Take the first concrete step now with a tool call (for a new app: create the folder and write "
+                + "the first file; a large file goes in parts, write_file for the first ~150 lines, then "
+                + "append_file). A simple version that works comes first; improve it in later steps."
+                + (ending.Length > 0 ? "\n\nWhere your thinking ended:\n" + ending : string.Empty);
+        }
+
+        /// <summary>How much of a long think is kept to hand back (its ending is what is sent).</summary>
+        private const int MaxPlanKeptChars = 200_000;
+
         internal static string SlowTurnGuidance(string reason)
             => $"Your last step {reason} and was stopped before it finished, so that tool call did not run. "
                 + "Continue the task with a smaller step: write a large file in parts (write_file for the first "
@@ -353,6 +618,7 @@ namespace Malx_AI.Agent
         {
             Exception? lastFailure = null;
             _lastTurnWasTruncatedToolCall = false;
+            _lastTurnReasoningOnly = null;
             _lastTurnWasRateLimited = false;
 
             for (int attempt = 0; attempt < MaxAttempts; attempt++)
@@ -378,7 +644,7 @@ namespace Malx_AI.Agent
                     OpenRouterChatResponse response = await _service.SendConversationStreamAsync(
                         _messages,
                         _systemPrompt,
-                        thinkingEnabled: _thinkingEnabled,
+                        thinkingEnabled: ThinkingForNextTurn,
                         modelId: _modelId,
                         tools: AgentToolSchemas.All(),
                         onToken: OnText == null ? null : chunk => OnText(chunk),
@@ -394,6 +660,11 @@ namespace Malx_AI.Agent
                     _lastTurnWasRateLimited = false;
                     bool hasToolCall = response.ToolCalls?.Count > 0;
                     bool hasText = !string.IsNullOrWhiteSpace(response.Text);
+                    if (!hasToolCall && !hasText && response.Reasoning is { Length: > 2_000 } longThought)
+                    {
+                        _lastTurnReasoningOnly = longThought;
+                        return null;
+                    }
                     if (hasToolCall || hasText)
                     {
                         if (response.Usage != null)
@@ -415,6 +686,8 @@ namespace Malx_AI.Agent
                 }
                 catch (OpenRouterCustomEndpointFatalException fatal)
                 {
+                    if (AgentContextOverflowException.Matches(fatal.Message))
+                        throw new AgentContextOverflowException(fatal.Message, fatal);
                     throw new AgentFatalException(fatal.Message, fatal);
                 }
                 catch (OpenRouterRateLimitedException rateLimited)
@@ -434,6 +707,11 @@ namespace Malx_AI.Agent
                 catch (Exception ex)
                 {
                     lastFailure = ex;
+
+                    // The same over-long request fails the same way every time: hand it back to
+                    // the session, which compacts and asks again, instead of retrying it here.
+                    if (AgentContextOverflowException.Matches(ex.Message))
+                        throw new AgentContextOverflowException(ex.Message, ex);
 
                     // A model the provider has withdrawn fails the same way every time. Say so
                     // plainly instead of retrying and calling it a transient problem (Dots3-Note

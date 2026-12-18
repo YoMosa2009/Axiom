@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace Malx_AI.Agent
@@ -154,12 +156,18 @@ namespace Malx_AI.Agent
             builder.AppendLine();
             builder.AppendLine("Rules:");
             builder.AppendLine("- New work goes in a new folder: when asked to make or create something new (an app, site, game or project), create a new folder named for it (for example F:\\FishermanAnimation) in the place the user named, or in the working folder. First check the name is not already taken, and pick another name if it is. A single file the user names (for example \"create hello.py\") goes where they said, or straight into the working folder unless a file of that name is already there. Never write into, or overwrite files of, an existing project unless the user asked you to change that project.");
-            builder.AppendLine("- The shell is Windows PowerShell 5.1, not bash: use Get-ChildItem -Force, Test-Path, New-Item, Copy-Item, Remove-Item, Select-String; separate commands with ';' (there is no '&&'); use 2>$null (not 2>/dev/null) and Windows paths like F:\\folder (never /mnt/f).");
+            builder.AppendLine("- The shell is Windows PowerShell 5.1, not bash: use Get-ChildItem -Force, Test-Path, New-Item, Copy-Item, Remove-Item; separate commands with ';' (there is no '&&'); use 2>$null (not 2>/dev/null) and Windows paths like F:\\folder (never /mnt/f).");
             builder.AppendLine("- The user may send a new message while you work. It arrives between steps. Your very next message must answer it in plain sentences written for them (what is done, what is running, real numbers, what comes next); Axiom shows that text to the user in full, alongside your next tool call. Then follow the message from then on, adjusting or redoing earlier work if it changes what they want.");
             builder.AppendLine("- Keep the user informed on long tasks: when you finish a milestone or learn something important, say so in one or two sentences alongside your next tool call, instead of working silently until the end.");
             if (!flat)
                 builder.AppendLine("- Long files: one reply has an output limit, and a tool call cut off by it writes nothing. Keep each write_file under about 150 lines; put the rest in follow-up append_file calls.");
             builder.AppendLine("- Look before you change: read a file before editing it, and check a directory before assuming what is in it.");
+            if (!flat)
+            {
+                builder.AppendLine("- Read, search and edit files with read_file, search_text and edit_file, not shell commands or inline scripts: each shell command costs a PowerShell start and a turn.");
+                builder.AppendLine("- 3D pages: load three.js with an import map from https://unpkg.com/three@0.160.0/build/three.module.js and addons from https://unpkg.com/three@0.160.0/examples/jsm/. Project Canvas answers those URLs offline and a browser loads them online; do not search the disk or download three.js.");
+                builder.AppendLine("- Good enough is done: once the result does what was asked and a check shows it, finish. Do not spend more steps fine-tuning positions, colours or wording nobody asked about; name them in your summary instead.");
+            }
             builder.AppendLine("- Directories are created automatically: write_file automatically creates all parent folders for you. Do NOT run New-Item or mkdir before write_file.");
             builder.AppendLine("- Direct PowerShell execution: run_command already runs directly in PowerShell. NEVER wrap commands in 'powershell -Command' or 'cmd /c'.");
             builder.AppendLine("- Idempotent actions: If you do create a directory with PowerShell, always pass -Force (e.g. New-Item -ItemType Directory -Path <path> -Force). Never repeat the same command if the folder or state already exists.");
@@ -181,6 +189,18 @@ namespace Malx_AI.Agent
             {
                 builder.AppendLine($"STRICT PROJECT SCOPE: Work ONLY inside '{scope.RootPath}'. Never inspect, write, or execute commands targeting paths outside this folder.");
                 builder.AppendLine($"Commands start in the working folder '{scope.RootPath}', so a relative path like hello.py means a file there.");
+                List<string> given = scope.ReadableAttachments
+                    .Where(path => !scope.Allows(path))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Take(20)
+                    .ToList();
+                if (given.Count > 0)
+                {
+                    // Without this the model refused files the user handed it, citing the rule above.
+                    builder.AppendLine("EXCEPTION, files the user gave you: the user attached or named these outside the project folder, so you MAY read them (read_file, list_directory, search_text, or a command that only reads them). Never change, move or delete them; write any results inside the project folder:");
+                    foreach (string path in given)
+                        builder.AppendLine($"- {path}");
+                }
             }
             if (!string.IsNullOrWhiteSpace(browserSummary))
                 builder.AppendLine($"Detected browser environment: {browserSummary} (use browser_control directly for browsing/searching/reading pages/downloading/installing).");
@@ -213,7 +233,7 @@ namespace Malx_AI.Agent
             builder.AppendLine("- update_plan keeps a short checklist the user sees live. Use it for work of 3 or more steps: send the whole list, one step in_progress at a time, and mark steps completed as soon as they are done.");
             builder.AppendLine();
             builder.AppendLine("Before each tool call, write one short sentence for the user (under 25 words) saying what you are doing now and why, for example \"Reading the Wikipedia article to confirm the best known bound.\" The user sees it live. Then call the tool.");
-            builder.AppendLine("Call one tool at a time and wait for its result before the next. When the task is done, reply with a complete, well-structured Markdown summary covering everything you did, changed files, verification results, and next steps.");
+            builder.AppendLine("Call one tool at a time and wait for its result before the next. The exception is looking things up: when you need several independent reads (read_file, list_directory, find_files, search_text, check_background_task), request them together in one reply. They run in order and you get every result at once. When a later read needs an earlier result (find a file, then read it), use run_tool_steps with {{step1.line1}} in the later step. Never batch a call that changes anything. When the task is done, reply with a complete, well-structured Markdown summary covering everything you did, changed files, verification results, and next steps.");
         }
 
         private static void AppendFullProtocol(StringBuilder builder)
@@ -238,6 +258,8 @@ namespace Malx_AI.Agent
             builder.AppendLine("- find_files: pattern, optional path");
             builder.AppendLine("- search_text: pattern, optional path, optional file_pattern");
             builder.AppendLine("- update_plan: plan  (for work of 3+ steps: the whole checklist, one step per line as [ ] pending, [>] in progress or [x] done)");
+            builder.AppendLine("- ask_user: question, options (2-4 choices separated by |, recommended first)  (only as the ASKING THE USER section allows)");
+            builder.AppendLine("- project_memory: action (save|read|forget|list), name, description, content  (only as the PROJECT MEMORY section allows, when it is present)");
             builder.AppendLine("- finish: summary  (call this when the task is done)");
             builder.AppendLine();
             builder.AppendLine("When the work is complete, call finish with a short summary. Any message without a JSON block is treated as your final answer to the user.");

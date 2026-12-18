@@ -143,6 +143,7 @@ namespace Malx_AI
         public void ResetWorkspaceSession(string? projectFolderPath)
         {
             ResetWorkspaceSession();
+            RestoreGoal(null);
             _sessionTitle = "New session";
             _activeTrackerFilePath = string.Empty;
             _sessionTouchedFiles.Clear();
@@ -214,11 +215,13 @@ namespace Malx_AI
             if (!string.IsNullOrWhiteSpace(_activeTrackerFilePath))
                 return _activeTrackerFilePath;
 
-            int stableId = Math.Abs((_projectKnowledgeBaseId ?? "default").GetHashCode());
-            string folder = !string.IsNullOrWhiteSpace(_agentScopeFolder) && Directory.Exists(_agentScopeFolder)
+            string? folder = !string.IsNullOrWhiteSpace(_agentScopeFolder) && Directory.Exists(_agentScopeFolder)
                 ? _agentScopeFolder
-                : null!;
-            _activeTrackerFilePath = WorkplaceTaskTrackerFileService.ResolveTrackerPath(folder, stableId);
+                : null;
+            // string.GetHashCode() changes every launch, so it gave the same session a new tracker after
+            // each restart. The service hashes the folder and session key itself, stably.
+            _activeTrackerFilePath = WorkplaceTaskTrackerFileService.ResolveTrackerPath(folder, _projectKnowledgeBaseId ?? "default", AppDataPaths.Root);
+            WorkplaceTaskTrackerFileService.AdoptLegacyTracker(folder, _activeTrackerFilePath);
             return _activeTrackerFilePath;
         }
 
@@ -454,19 +457,6 @@ namespace Malx_AI
             if (ProjectKnowledgeBasePopup != null)
                 ProjectKnowledgeBasePopup.IsOpen = false;
             CloseWorkplaceMentionPopup();
-        }
-
-        private void WorkplaceConfigButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (WorkplaceConfigPopup != null)
-            {
-                if (!WorkplaceConfigPopup.IsOpen && !_isProcessing)
-                {
-                    LoadCustomEndpointForWorkplace();
-                    RefreshWorkplaceCloudModeUi();
-                }
-                WorkplaceConfigPopup.IsOpen = !WorkplaceConfigPopup.IsOpen;
-            }
         }
 
         private void WorkplaceSessionTitleButton_Click(object sender, RoutedEventArgs e)

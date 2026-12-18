@@ -17,6 +17,20 @@ namespace Malx_AI.Agent
         ModelSummary
     }
 
+    /// <summary>
+    /// What one compaction did, for the run card: estimated tokens before and after, whether the
+    /// history changed, and whether it was forced by the provider rejecting an over-long request.
+    /// </summary>
+    public sealed record AgentCompactionNotice(int TokensBefore, int TokensAfter, bool Changed, bool AfterOverflow, string Description)
+    {
+        /// <summary>"92k" style, as the context meter writes it.</summary>
+        public static string Short(int tokens) => tokens >= 1000 ? $"{tokens / 1000.0:0.#}k" : tokens.ToString();
+
+        public string Summary => Changed
+            ? $"Context compacted: ~{Short(TokensBefore)} \u2192 ~{Short(TokensAfter)} tokens. Continuing your task."
+            : "Context checked: nothing to compact. Continuing your task.";
+    }
+
     /// <summary>When and how a running agent's history is compacted.</summary>
     /// <param name="ContextTokens">The model's context window in tokens.</param>
     /// <param name="ReserveTokens">Room kept free for the reply (the turn's output cap).</param>
@@ -121,6 +135,23 @@ namespace Malx_AI.Agent
         /// <summary>The pseudo-tool a compacted span of the run is recorded under.</summary>
         public const string SummaryTool = "(context_summary)";
 
+        /// <summary>The session note added after a compaction that changed the history.</summary>
+        public const string ContinueTool = "(continue_after_compaction)";
+
+        /// <summary>
+        /// What the model reads right after its history was compacted. Agents stop, restart or start
+        /// asking "shall I continue?" after compaction (Claude Code and Codex issues, 2025-2026); this
+        /// restates that the task is unchanged and names the next open plan step.
+        /// </summary>
+        public static string ContinuationNote(AgentPlan? plan)
+        {
+            string next = plan?.Current?.Step ?? plan?.Open.FirstOrDefault()?.Step ?? string.Empty;
+            return "Your earlier steps were compacted into the summary above to make room. The task is unchanged and not finished: "
+                + (next.Length > 0 ? $"carry on with \"{next}\". " : "carry on from where you are. ")
+                + "Do not start over, do not redo finished steps, and do not stop to ask whether to continue. "
+                + "If you need a detail the summary left out, read the file again.";
+        }
+
         private const int MaxSummaryFailures = 2;
         private const int MaxIneffectiveCompactions = 2;
         private const int MinExchangesBetweenCompactions = 3;
@@ -138,6 +169,15 @@ namespace Malx_AI.Agent
 
         public int Compactions { get; private set; }
         public bool Disabled { get; private set; }
+
+        /// <summary>Estimated tokens before and after the last compaction that changed the history.</summary>
+        public int LastTokensBefore { get; private set; }
+        public int LastTokensAfter { get; private set; }
+
+        // Lowered after the provider rejects a request as too long: Axiom's estimate was too
+        // generous for this model, so the rest of the run compacts earlier and harder.
+        private double _scale = 1.0;
+        private int Trigger => Math.Max(1024, (int)(_policy.TriggerTokens * _scale));
 
         /// <summary>Token estimate for text. Code is token-dense, so chars/3, not the usual /4.</summary>
         internal static int EstimateTokens(string? text) => string.IsNullOrEmpty(text) ? 0 : (text.Length + 2) / 3;
@@ -160,10 +200,28 @@ namespace Malx_AI.Agent
             if (_exchangesAtLastCompaction >= 0 && history.Count - _exchangesAtLastCompaction < MinExchangesBetweenCompactions
                 && history.Count <= _policy.MaxExchanges)
                 return false;
-            return history.Count > _policy.MaxExchanges || EstimateTokens(goal, history) >= _policy.TriggerTokens;
+            return history.Count > _policy.MaxExchanges || EstimateTokens(goal, history) >= Trigger;
         }
 
-        private int TargetTokens => (int)(_policy.TriggerTokens * _policy.TargetRatio);
+        /// <summary>
+        /// Before compacting after a "request too long" error: the next compactions start earlier,
+        /// and this one runs even if the estimate says it is not due. False when nothing can be cut.
+        /// </summary>
+        public bool PrepareForOverflow(IReadOnlyList<AgentExchange> history)
+        {
+            if (history.Count <= _policy.KeepRecentExchanges + 1)
+                return false;
+            _scale = Math.Max(0.35, _scale * 0.7);
+            Disabled = false;
+            _ineffectiveInARow = 0;
+            _exchangesAtLastCompaction = -1;
+            _forceNext = true;
+            return true;
+        }
+
+        private bool _forceNext;
+
+        private int TargetTokens => (int)(Trigger * _policy.TargetRatio);
 
         private bool FitsTarget(string goal, List<AgentExchange> history)
         {
@@ -186,7 +244,9 @@ namespace Malx_AI.Agent
             AgentActivityReporter? reportActivity,
             CancellationToken token)
         {
-            if (!ShouldCompact(goal, history))
+            bool forced = _forceNext;
+            _forceNext = false;
+            if (!forced && !ShouldCompact(goal, history))
                 return null;
 
             int before = EstimateTokens(goal, history);
@@ -204,7 +264,7 @@ namespace Malx_AI.Agent
                 // Local spent two ~1-minute requests per compaction this way).
                 bool summaryCanHelp = pruned.Take(splitAt).Sum(EstimateTokens) > CheckpointWorthTokens
                     || pruned.Count > _policy.MaxExchanges;
-                if (!FitsTarget(goal, pruned) && summaryCanHelp)
+                if ((forced || !FitsTarget(goal, pruned)) && summaryCanHelp)
                 {
                     // Pruning keeps every entry in place, so the same index splits the original
                     // history. The checkpoint's size check and the digest read the ORIGINAL steps:
@@ -268,7 +328,9 @@ namespace Malx_AI.Agent
             Compactions++;
             _exchangesAtLastCompaction = history.Count;
             int after = EstimateTokens(goal, history);
-            if (after >= _policy.TriggerTokens)
+            LastTokensBefore = before;
+            LastTokensAfter = after;
+            if (after >= Trigger)
             {
                 if (++_ineffectiveInARow >= MaxIneffectiveCompactions)
                     Disabled = true;

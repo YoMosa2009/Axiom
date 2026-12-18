@@ -158,7 +158,7 @@ internal sealed class StripeTestCheckout
         StripeTestWebhook billing, AllowanceLedger ledger, int port, CancellationToken cancellationToken,
         Uri? publicOrigin, string? idempotencySuffix)
     {
-        if (ledger.GetBalance().AllowanceMicros > 0)
+        if (ledger.GetBalance().AllowanceMicros > 0 && !AllowanceLedger.IsTrialPeriodId(ledger.GetActivePeriodId()))
             return (Results.Conflict(new { error = IsLiveMode ? "This customer already has an active paid period." : "This test customer already has a paid period." }), null);
 
         string returnBase = ReturnOrigin(port, publicOrigin) + (IsLiveMode ? "/stripe/checkout" : "/stripe/test/checkout");

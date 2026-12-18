@@ -33,9 +33,12 @@ namespace Malx_AI.Tests
         }
 
         [Fact]
-        public void ResolveCanvasDirective_ReturnsNothingWhileNoSkillIsAttached()
+        public void ResolveCanvasDirective_UsesTheBuiltInSkillForAClearRequestWhenNoneIsAttached()
         {
-            Assert.Null(NewRegistry().ResolveCanvasDirective("Make me a slide deck about Q3 retention"));
+            // A plain "make me a slide deck" should not depend on the user having attached a Skill.
+            Assert.Equal("slide-deck-studio",
+                NewRegistry().ResolveCanvasDirective("Make me a slide deck about Q3 retention")?.SkillId);
+            Assert.Null(NewRegistry().ResolveCanvasDirective("What makes a good slide deck?"));
         }
 
         [Fact]

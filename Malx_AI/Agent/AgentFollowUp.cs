@@ -66,6 +66,12 @@ namespace Malx_AI.Agent
         /// <summary>How far a run carries on by itself. Null: it ends where it used to and waits for the user.</summary>
         public AgentAutonomy? Autonomy { get; init; }
 
+        /// <summary>
+        /// The project's own build or type check (<see cref="ProjectChecks"/>), run before a run that
+        /// changed files may finish. Null: no check for this project. Returns null when it does not apply.
+        /// </summary>
+        public Func<IReadOnlyCollection<string>, CancellationToken, Task<ProjectCheckResult?>>? ProjectCheck { get; init; }
+
         /// <summary>Longest tool result put in front of the model.</summary>
         public int ObservationChars { get; init; } = 6000;
 
@@ -74,6 +80,9 @@ namespace Malx_AI.Agent
 
         /// <summary>When and how the run's history is compacted while it works. Null: never during the run.</summary>
         public AgentCompactionPolicy? Compaction { get; init; }
+
+        /// <summary>Change-and-check cycles on one file before the run is told to stop tuning it (AgentChurn); 0 is off.</summary>
+        public int ChurnThreshold { get; init; }
 
         /// <summary>Adds the effort-level quality steps to a turn's policy.</summary>
         public AgentTurnPolicy WithEffort(EffortLevel effort, AgentTier tier)
@@ -90,6 +99,7 @@ namespace Malx_AI.Agent
                 },
                 // Small models loop on extra rules; the check is for models that can act on it.
                 RequireCheckedFinish = effort >= EffortLevel.ExtraHigh && tier == AgentTier.Full,
+                ChurnThreshold = AgentChurn.ThresholdFor(effort),
             };
         }
 
@@ -143,15 +153,46 @@ namespace Malx_AI.Agent
             + "Do not stop to report progress, to ask whether to continue, or to announce what you will do next: do it. "
             + "For work of 3 or more steps keep a plan with update_plan, and keep going until every item is done and checked, "
             + "or closed with the reason it cannot be done. Choose sensible defaults for small decisions and say which you chose. "
+            + "When you need a decision or information only the user has and ask_user is available with questions left, ask with it and keep going. "
             + "Stop for the user only when you need information or credentials only they have, when the next step is destructive "
             + "or hard to undo and they have not approved it, or when they or their instructions told you to wait. Then finish "
             + "everything else first and end your reply with a line that starts \"" + NeedsUserMarker + "\" followed by the one question.\n"
             + "[/WORK TO COMPLETION]";
 
-        /// <summary>Small models loop, so they get a little rope; capable ones get a lot.</summary>
-        public static AgentAutonomy For(AgentTier tier, bool metered) => tier == AgentTier.Full
-            ? new AgentAutonomy(MaxContinues: 25, BudgetExtensions: metered ? 1 : 3, Recoveries: 2, ModelRetries: 3)
-            : new AgentAutonomy(MaxContinues: 3, BudgetExtensions: 1, Recoveries: 1, ModelRetries: 2);
+        /// <summary>
+        /// Small models loop, so they get a little rope; capable ones get more, scaled by effort.
+        /// Extra budgets used to be 3 at every effort: a Medium run on 2026-12-16 went to 143
+        /// steps (36 x 4) and almost two hours on Hybrid for one page.
+        /// </summary>
+        public static AgentAutonomy For(AgentTier tier, bool metered, EffortLevel effort = EffortLevel.ExtraHigh)
+        {
+            if (tier != AgentTier.Full)
+                return new AgentAutonomy(MaxContinues: 3, BudgetExtensions: effort == EffortLevel.Light ? 0 : 1, Recoveries: 1, ModelRetries: 2)
+                {
+                    MaxDuration = DurationFor(effort)
+                };
+            int extensions = effort switch
+            {
+                EffortLevel.Light => 0,
+                EffortLevel.Medium => 1,
+                EffortLevel.High => 2,
+                _ => 3
+            };
+            return new AgentAutonomy(MaxContinues: 25, BudgetExtensions: metered ? Math.Min(1, extensions) : extensions, Recoveries: 2, ModelRetries: 3)
+            {
+                MaxDuration = DurationFor(effort)
+            };
+        }
+
+        /// <summary>After this long no extra budget or send-back starts; the run finishes what it is doing.</summary>
+        public static TimeSpan DurationFor(EffortLevel effort) => effort switch
+        {
+            EffortLevel.Light => TimeSpan.FromMinutes(15),
+            EffortLevel.Medium => TimeSpan.FromMinutes(40),
+            EffortLevel.High => TimeSpan.FromMinutes(90),
+            EffortLevel.ExtraHigh => TimeSpan.FromHours(3),
+            _ => TimeSpan.FromHours(4)
+        };
 
         private static readonly Regex AsksToContinueRegex = new(
             @"\b(?:(?:shall|should|may|can)\s+i\s+(?:continue|proceed|go\s+ahead|carry\s+on|start|move\s+on)"

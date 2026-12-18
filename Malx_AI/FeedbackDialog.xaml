@@ -70,7 +70,7 @@
                         Background="Transparent" BorderBrush="Transparent" Foreground="{DynamicResource DarkSecondaryBrush}" ToolTip="Close"/>
             </Grid>
             <StackPanel Margin="28,6,28,22">
-        <TextBlock Text="Send feedback" FontSize="26" FontFamily="Georgia" LineHeight="Auto"/>
+        <TextBlock Text="Send feedback" FontSize="22" FontFamily="{DynamicResource AppUiFont}" FontWeight="SemiBold" LineHeight="Auto"/>
         <TextBlock Text="Report a problem or suggest an improvement. It goes straight to the developer."
                    FontSize="12" LineHeight="Auto" Foreground="{DynamicResource DarkSecondaryBrush}" Margin="0,6,0,18" TextWrapping="Wrap"/>
 

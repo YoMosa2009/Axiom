@@ -137,7 +137,7 @@ namespace Malx_AI
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "Create Skill", MessageBoxButton.OK, MessageBoxImage.Warning);
+                AxiomDialog.Show(this, ex.Message, "Create Skill", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
     }

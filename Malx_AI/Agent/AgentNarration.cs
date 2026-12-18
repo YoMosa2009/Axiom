@@ -124,6 +124,13 @@ namespace Malx_AI.Agent
                     return "Updating the plan";
                 case AgentToolNames.RecallContext:
                     return "Looking back at earlier work";
+                case AgentToolNames.Memory:
+                    return call.Arg("action").Trim().ToLowerInvariant() switch
+                    {
+                        "save" or "update" => "Noting " + Quote(call.Arg("name"), 40) + " for future sessions",
+                        "forget" or "delete" => "Removing the outdated note " + Quote(call.Arg("name"), 40),
+                        _ => "Checking my notes on this project"
+                    };
                 case AgentToolNames.UseSkill:
                     return "Reading the " + Quote(call.Arg("name"), 40) + " skill";
                 case AgentToolNames.Finish:
@@ -313,6 +320,104 @@ namespace Malx_AI.Agent
                 result = result[..(cut > MaxChars / 2 ? cut : MaxChars - 1)].TrimEnd(',', ';', ':', ' ') + "…";
             }
             return result;
+        }
+
+        /// <summary>
+        /// The latest complete thought of a reply that is still streaming: the end of the text
+        /// so far, without its unfinished last sentence. Null until a readable sentence is done.
+        /// </summary>
+        public static string? FromLiveText(string? streamed)
+        {
+            if (string.IsNullOrWhiteSpace(streamed))
+                return null;
+            // An open code fence is the model writing code, not saying what it does.
+            string text = streamed;
+            int fences = Regex.Matches(text, "```").Count;
+            if (fences % 2 == 1)
+                text = text[..text.LastIndexOf("```", StringComparison.Ordinal)];
+            int end = -1;
+            for (int i = text.Length - 1; i >= 0; i--)
+            {
+                char c = text[i];
+                bool terminal = c is '.' or '!' or '?' || (c == '\n' && i > 0 && text[i - 1] == '\n');
+                if (terminal && (i == text.Length - 1 || char.IsWhiteSpace(text[i + 1])))
+                {
+                    end = i + 1;
+                    break;
+                }
+            }
+            return end <= 0 ? null : FromReasoning(text[..end]);
+        }
+    }
+
+    /// <summary>
+    /// The "doing now" line while one model reply is still streaming. Without it, a step the
+    /// model thinks about for minutes shows the line from the step before the whole time.
+    /// </summary>
+    /// <remarks>
+    /// Owner report (2026-12-17): the line "sometimes never changes at all". It was set once per
+    /// step, after the model's whole reply; a slow or thinking model spends most of its time
+    /// inside one reply. This follows the reply as it streams, at most every
+    /// <see cref="MinInterval"/>, and only with whole sentences, so it reads calmly.
+    /// </remarks>
+    public sealed class LiveNarration
+    {
+        /// <summary>The least time between two changes of the line.</summary>
+        public static readonly TimeSpan MinInterval = TimeSpan.FromSeconds(2.5);
+
+        /// <summary>The end of the reply kept: enough for the last few sentences.</summary>
+        public const int KeptChars = 1_600;
+
+        private readonly object _gate = new();
+        private readonly System.Text.StringBuilder _tail = new();
+        private string? _shown;
+        private DateTime _lastChange = DateTime.MinValue;
+        private bool _dirty;
+
+        /// <summary>More of the reply (reasoning or text). Safe from any thread.</summary>
+        public void Append(string? delta)
+        {
+            if (string.IsNullOrEmpty(delta))
+                return;
+            lock (_gate)
+            {
+                _tail.Append(delta);
+                if (_tail.Length > KeptChars * 2)
+                    _tail.Remove(0, _tail.Length - KeptChars);
+                _dirty = true;
+            }
+        }
+
+        /// <summary>
+        /// The new line to show, when the reply has moved on to a new complete thought and the
+        /// line has not changed for <see cref="MinInterval"/>; otherwise null.
+        /// </summary>
+        public string? TryTake(DateTime nowUtc)
+        {
+            lock (_gate)
+            {
+                if (!_dirty || nowUtc - _lastChange < MinInterval)
+                    return null;
+                _dirty = false;
+                string tail = _tail.Length > KeptChars ? _tail.ToString(_tail.Length - KeptChars, KeptChars) : _tail.ToString();
+                string? line = AgentNarration.FromLiveText(tail);
+                if (line == null || string.Equals(line, _shown, StringComparison.Ordinal))
+                    return null;
+                _shown = line;
+                _lastChange = nowUtc;
+                return line;
+            }
+        }
+
+        /// <summary>The reply ended: the next one starts from nothing.</summary>
+        public void Reset()
+        {
+            lock (_gate)
+            {
+                _tail.Clear();
+                _dirty = false;
+                _shown = null;
+            }
         }
     }
 }

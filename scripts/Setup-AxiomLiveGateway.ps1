@@ -90,6 +90,11 @@ $envContent = @(
     'AXIOM_BACKUP_INTERVAL_HOURS=6'
     'AXIOM_MONTHLY_ALLOWANCE_MICROS=5250000'
     "AXIOM_MAX_ACTIVE_SUBSCRIBERS=$parsedSeatCap"
+    '# Free trial: one-time $1 per verified account and computer. Remove AXIOM_TRIAL_MICROS to turn it off.'
+    'AXIOM_TRIAL_MICROS=1000000'
+    'AXIOM_TRIAL_DAYS=30'
+    'AXIOM_TRIAL_MAX_PER_DAY=25'
+    'AXIOM_TRIAL_TOTAL_BUDGET_MICROS=25000000'
     "AXIOM_STRIPE_SECRET_KEY=$stripeLiveKey"
 ) + $provisionedLines + @(
     "AXIOM_UPSTREAM_PROVIDER=$provider"

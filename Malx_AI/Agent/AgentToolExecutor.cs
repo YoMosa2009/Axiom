@@ -46,6 +46,112 @@ namespace Malx_AI.Agent
             }
         }
 
+        /// <summary>
+        /// Files and folders the user pointed the agent at: attachments (Axiom's stored copy and
+        /// the original file) and absolute paths written in their own message. They may sit
+        /// outside the project folder or on another drive; the user chose them, so the agent may
+        /// read them (a folder: anything inside it), never write them.
+        /// </summary>
+        public IReadOnlyCollection<string> ReadableAttachments { get; init; } = Array.Empty<string>();
+
+        /// <summary>Axiom's own files the agent may read outside its folder (its task tracker).</summary>
+        public IReadOnlyCollection<string> ReadableInternal { get; init; } = Array.Empty<string>();
+
+        // C:\..., D:/..., "quoted paths with spaces" and 'single-quoted' ones.
+        private static readonly Regex NamedPathRegex = new(
+            @"""(?<p>[A-Za-z]:[\\/][^""\r\n]+)""|'(?<p>[A-Za-z]:[\\/][^'\r\n]+)'|(?<![A-Za-z0-9_])(?<p>[A-Za-z]:[\\/][^\s""'`<>|*?]*)",
+            RegexOptions.Compiled);
+
+        /// <summary>Existing files and folders the user named by absolute path in their message.</summary>
+        public static IReadOnlyList<string> PathsNamedIn(string? message)
+        {
+            var found = new List<string>();
+            if (string.IsNullOrWhiteSpace(message))
+                return found;
+            foreach (Match match in NamedPathRegex.Matches(message))
+            {
+                string candidate = match.Groups["p"].Value.Trim().TrimEnd('.', ',', ';', ':', ')', ']', '}', '!', '?');
+                // An unquoted path with spaces is cut at the first space: try it as written up to each later space too.
+                foreach (string attempt in Extend(candidate, message, match))
+                {
+                    try
+                    {
+                        string full = Path.GetFullPath(attempt);
+                        if ((File.Exists(full) || Directory.Exists(full)) && !found.Contains(full, StringComparer.OrdinalIgnoreCase))
+                        {
+                            found.Add(full);
+                            break;
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+            return found;
+        }
+
+        private static IEnumerable<string> Extend(string candidate, string message, Match match)
+        {
+            yield return candidate;
+            if (match.Value.StartsWith('"') || match.Value.StartsWith('\''))
+                yield break;
+            int end = match.Index + match.Length;
+            string rest = message[end..];
+            int lineEnd = rest.IndexOfAny(new[] { '\r', '\n' });
+            if (lineEnd >= 0)
+                rest = rest[..lineEnd];
+            string[] words = rest.Split(' ');
+            string longer = candidate;
+            for (int i = 1; i < Math.Min(words.Length, 8); i++)
+            {
+                longer += " " + words[i];
+                yield return longer.TrimEnd('.', ',', ';', ':', ')', ']', '}', '!', '?');
+            }
+        }
+
+        public bool AllowsRead(string absolutePath)
+        {
+            if (Allows(absolutePath))
+                return true;
+            if (string.IsNullOrWhiteSpace(absolutePath))
+                return false;
+            foreach (string own in ReadableInternal)
+            {
+                try
+                {
+                    if (string.Equals(Path.GetFullPath(own), Path.GetFullPath(absolutePath), StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+                {
+                }
+            }
+            if (ReadableAttachments.Count == 0)
+                return false;
+
+            try
+            {
+                string target = Path.GetFullPath(absolutePath);
+                foreach (string attachment in ReadableAttachments)
+                {
+                    if (string.IsNullOrWhiteSpace(attachment))
+                        continue;
+                    string allowed = Path.GetFullPath(attachment).TrimEnd(Path.DirectorySeparatorChar);
+                    if (string.Equals(allowed, target.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
+                        return true;
+                    if (Directory.Exists(allowed)
+                        && target.StartsWith(allowed + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+            catch
+            {
+            }
+
+            return false;
+        }
+
         public string Describe() => EntireComputer
             ? "the entire computer"
             : string.IsNullOrWhiteSpace(RootPath) ? "no folder yet" : RootPath;
@@ -68,6 +174,44 @@ namespace Malx_AI.Agent
         private readonly Func<AgentToolCall, CancellationToken, Task<AgentToolResult?>>? _workplaceToolAsync;
         private readonly Func<int, CancellationToken, Task<(byte[] PngBytes, int Width, int Height)>>? _screenCaptureAsync;
         private readonly Func<string, int, CancellationToken, Task<AgentScreenshot>>? _windowCaptureAsync;
+
+        /// <summary>The project's memory store, or null where project memory is not offered.</summary>
+        public AgentMemoryStore? Memory { get; set; }
+
+        private AgentToolResult ProjectMemory(AgentToolCall call)
+        {
+            if (Memory == null)
+                return AgentToolResult.Fail("Project memory is only available when Agent Access works in a project folder.");
+            string action = call.Arg("action").Trim().ToLowerInvariant();
+            string name = call.Arg("name");
+            try
+            {
+                switch (action)
+                {
+                    case "save":
+                    case "update":
+                        return AgentToolResult.Ok(Memory.Save(name, call.Arg("description"), call.Arg("content")));
+                    case "read":
+                        return Memory.Read(name) is { } text
+                            ? AgentToolResult.Ok(text)
+                            : AgentToolResult.Fail($"No note named \"{name}\". Notes: " + string.Join(", ", Memory.Entries().Select(e => e.Slug)));
+                    case "forget":
+                    case "delete":
+                        return Memory.Forget(name)
+                            ? AgentToolResult.Ok($"Forgot \"{name}\".")
+                            : AgentToolResult.Fail($"No note named \"{name}\".");
+                    case "list":
+                        string index = Memory.IndexForPrompt();
+                        return AgentToolResult.Ok(index.Length == 0 ? "No notes yet." : index);
+                    default:
+                        return AgentToolResult.Fail("action must be save, read, forget or list.");
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                return AgentToolResult.Fail(ex.Message);
+            }
+        }
 
         public AgentToolExecutor(
             AgentScope scope,
@@ -170,7 +314,7 @@ namespace Malx_AI.Agent
                 return AgentToolResult.Fail(AgentSession.DesktopIsolationMessage);
             try
             {
-                if (_workplaceToolAsync != null && call.Tool.ToLowerInvariant() is AgentToolNames.BrowserControl or AgentToolNames.UseSkill or AgentToolNames.TakeScreenshot)
+                if (_workplaceToolAsync != null && call.Tool.ToLowerInvariant() is AgentToolNames.BrowserControl or AgentToolNames.UseSkill or AgentToolNames.TakeScreenshot or AgentToolNames.AskUser)
                 {
                     AgentToolResult? result = await _workplaceToolAsync(call, token);
                     if (result != null)
@@ -180,8 +324,9 @@ namespace Malx_AI.Agent
                 {
                     AgentToolNames.RecallContext => AgentToolResult.Ok(ConversationEvidence.Current?.Read(call.Arg("query"),
                         int.TryParse(call.Arg("offset"), out int offset) ? offset : 0, _maxReadChars - 128) ?? "No active conversation evidence archive."),
+                    AgentToolNames.Memory => ProjectMemory(call),
                     AgentToolNames.RunCommand => await RunCommandAsync(call, token),
-                    AgentToolNames.ReadFile => ReadFile(call),
+                    AgentToolNames.ReadFile => await ReadFileAsync(call, token),
                     AgentToolNames.WriteFile => WriteFile(call),
                     AgentToolNames.AppendFile => AppendFile(call),
                     AgentToolNames.EditFile => EditFile(call),
@@ -195,6 +340,8 @@ namespace Malx_AI.Agent
                     AgentToolNames.UseSkill => AgentToolResult.Fail("No attached Skills are available in this session."),
                     AgentToolNames.TakeScreenshot => await TakeScreenshotAsync(call, token),
                     AgentToolNames.Finish => AgentToolResult.Ok("done"),
+                    AgentToolNames.RunToolSteps => await RunToolStepsAsync(call, token),
+                    AgentToolNames.AskUser => AgentToolResult.Ok("Questions are not available here. Make the most sensible choice, say which you chose, and carry on."),
                     _ => AgentToolResult.Fail($"Unknown tool '{call.Tool}'.")
                 };
             }
@@ -208,6 +355,39 @@ namespace Malx_AI.Agent
             }
         }
 
+        /// <summary>
+        /// run_tool_steps: several read-only calls in one request (ToolProgram). Each step runs
+        /// through this executor's own checks, so scope rules apply exactly as for a single call.
+        /// </summary>
+        private async Task<AgentToolResult> RunToolStepsAsync(AgentToolCall call, CancellationToken token)
+        {
+            string stepsJson = call.Arguments.TryGetValue("steps", out string? raw) ? raw : string.Empty;
+            List<string> allowed = AgentToolNames.Batchable.OrderBy(n => n, StringComparer.Ordinal).ToList();
+            if (!ToolProgram.TryParse(stepsJson, allowed, out List<ToolProgram.Step> steps, out string error))
+                return AgentToolResult.Fail(error.StartsWith("ERROR: ", StringComparison.Ordinal) ? error[7..] : error);
+
+            var (text, _, _) = await ToolProgram.RunAsync(steps, async step =>
+            {
+                var arguments = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                using (var document = System.Text.Json.JsonDocument.Parse(step.ArgumentsJson))
+                {
+                    foreach (var property in document.RootElement.EnumerateObject())
+                    {
+                        arguments[property.Name] = property.Value.ValueKind == System.Text.Json.JsonValueKind.String
+                            ? property.Value.GetString() ?? string.Empty
+                            : property.Value.ToString();
+                    }
+                }
+
+                AgentToolResult result = await ExecuteAsync(new AgentToolCall(step.Tool, arguments), token);
+                return new ToolProgram.StepResult(result.Succeeded, result.Succeeded ? result.Output : "ERROR: " + result.Error);
+            }, maxCharsPerStep: _maxReadChars);
+
+            // A failed step is reported inside the text, with what ran before it, so the model keeps
+            // that progress (errors as values): a failed result would show only the error.
+            return AgentToolResult.Ok(text);
+        }
+
         private async Task<AgentToolResult> RunCommandAsync(AgentToolCall call, CancellationToken token)
         {
             string command = call.Arg("command");
@@ -216,14 +396,8 @@ namespace Malx_AI.Agent
 
             command = NormalizeCommand(command);
 
-            if (!_scope.EntireComputer && !string.IsNullOrWhiteSpace(_scope.RootPath))
-            {
-                if (CommandSafetyReviewer.ReferencesPathOutsideScope(command, _scope.RootPath, out string? offendingPath))
-                {
-                    return AgentToolResult.Fail(
-                        $"Strict project scope violation: command references '{offendingPath}', which is outside '{_scope.RootPath}'.");
-                }
-            }
+            if (CommandScopeViolation(command) is { } scopeViolation)
+                return AgentToolResult.Fail(scopeViolation);
 
             string requestedCwd = call.Arg("cwd");
             if (!string.IsNullOrWhiteSpace(requestedCwd) && !TryResolve(requestedCwd, out _, out string cwdError))
@@ -386,14 +560,8 @@ namespace Malx_AI.Agent
 
             command = NormalizeCommand(command);
 
-            if (!_scope.EntireComputer && !string.IsNullOrWhiteSpace(_scope.RootPath))
-            {
-                if (CommandSafetyReviewer.ReferencesPathOutsideScope(command, _scope.RootPath, out string? offendingPath))
-                {
-                    return AgentToolResult.Fail(
-                        $"Strict project scope violation: command references '{offendingPath}', which is outside '{_scope.RootPath}'.");
-                }
-            }
+            if (CommandScopeViolation(command) is { } scopeViolation)
+                return AgentToolResult.Fail(scopeViolation);
 
             string requestedCwd = call.Arg("cwd");
             if (!string.IsNullOrWhiteSpace(requestedCwd) && !TryResolve(requestedCwd, out _, out string cwdError))
@@ -600,17 +768,56 @@ namespace Malx_AI.Agent
                 || normalized.Equals("yes", StringComparison.OrdinalIgnoreCase);
         }
 
-        private AgentToolResult ReadFile(AgentToolCall call)
+        /// <summary>
+        /// Turns a binary document (PDF, Word, PowerPoint, Excel...) into plain text so
+        /// read_file can show it. Without it those files read as unreadable bytes.
+        /// </summary>
+        public Func<string, CancellationToken, Task<string?>>? DocumentTextReader { get; set; }
+
+        internal static bool IsBinaryDocument(string path) =>
+            Path.GetExtension(path ?? string.Empty).ToLowerInvariant() is ".pdf" or ".docx" or ".pptx" or ".xlsx" or ".odt" or ".epub";
+
+        private async Task<AgentToolResult> ReadFileAsync(AgentToolCall call, CancellationToken token)
         {
             string requested = call.Arg("path");
             bool archivedImage = ConversationEvidence.Current?.OwnsImage(requested) == true;
             string path = archivedImage ? requested : "";
             string error = "";
-            if (!archivedImage && !TryResolve(requested, out path, out error))
+            if (!archivedImage && !TryResolve(requested, out path, out error, forRead: true))
                 return AgentToolResult.Fail(error);
             if (!File.Exists(path))
                 return AgentToolResult.Fail($"No such file: {path}");
 
+            if (IsBinaryDocument(path))
+            {
+                if (DocumentTextReader == null)
+                    return AgentToolResult.Fail($"'{Path.GetFileName(path)}' is a binary document and no text reader is available in this session.");
+
+                string? text;
+                try
+                {
+                    text = await DocumentTextReader(path, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    return AgentToolResult.Fail($"Could not read the text of '{Path.GetFileName(path)}': {ex.Message}");
+                }
+
+                if (string.IsNullOrWhiteSpace(text))
+                    return AgentToolResult.Fail($"'{Path.GetFileName(path)}' has no extractable text (it may be scanned images).");
+
+                return AgentToolResult.Ok(SliceLines(text.Replace("\r\n", "\n").Split('\n'), call, "(empty document)"));
+            }
+
+            return ReadTextOrImage(call, path);
+        }
+
+        private AgentToolResult ReadTextOrImage(AgentToolCall call, string path)
+        {
             string ext = Path.GetExtension(path).ToLowerInvariant();
             string? imageMime = ext switch
             {
@@ -632,7 +839,11 @@ namespace Malx_AI.Agent
                 return AgentToolResult.Ok($"Loaded image '{path}' ({bytes.Length:N0} bytes) for visual inspection.", dataUrl);
             }
 
-            string[] lines = File.ReadAllLines(path);
+            return AgentToolResult.Ok(SliceLines(File.ReadAllLines(path), call, "(empty file)"));
+        }
+
+        private string SliceLines(string[] lines, AgentToolCall call, string emptyText)
+        {
             int start = int.TryParse(call.Arg("start_line"), out int s) && s > 0 ? s : 1;
             int count = int.TryParse(call.Arg("line_count"), out int c) && c > 0 ? c : lines.Length;
 
@@ -655,7 +866,7 @@ namespace Malx_AI.Agent
                 }
             }
 
-            return AgentToolResult.Ok(builder.Length == 0 ? "(empty file)" : builder.ToString());
+            return builder.Length == 0 ? emptyText : builder.ToString();
         }
 
         private AgentToolResult WriteFile(AgentToolCall call)
@@ -726,7 +937,7 @@ namespace Malx_AI.Agent
 
         private AgentToolResult ListDirectory(AgentToolCall call)
         {
-            if (!TryResolve(call.Arg("path", "."), out string path, out string error))
+            if (!TryResolve(call.Arg("path", "."), out string path, out string error, forRead: true))
                 return AgentToolResult.Fail(error);
             if (!Directory.Exists(path))
                 return AgentToolResult.Fail($"No such directory: {path}");
@@ -746,7 +957,7 @@ namespace Malx_AI.Agent
         private AgentToolResult FindFiles(AgentToolCall call)
         {
             string pattern = call.Arg("pattern", "*");
-            if (!TryResolve(call.Arg("path", "."), out string root, out string error))
+            if (!TryResolve(call.Arg("path", "."), out string root, out string error, forRead: true))
                 return AgentToolResult.Fail(error);
             if (!Directory.Exists(root))
                 return AgentToolResult.Fail($"No such directory: {root}");
@@ -774,7 +985,7 @@ namespace Malx_AI.Agent
             string pattern = call.Arg("pattern");
             if (string.IsNullOrWhiteSpace(pattern))
                 return AgentToolResult.Fail("No search pattern supplied.");
-            if (!TryResolve(call.Arg("path", "."), out string root, out string error))
+            if (!TryResolve(call.Arg("path", "."), out string root, out string error, forRead: true))
                 return AgentToolResult.Fail(error);
             bool singleFile = File.Exists(root);
             if (!singleFile && !Directory.Exists(root))
@@ -819,7 +1030,22 @@ namespace Malx_AI.Agent
             return _scope.WorkingDirectory;
         }
 
-        private bool TryResolve(string requested, out string absolute, out string error)
+        /// <summary>
+        /// Why a command may not run in a folder scope, or null. Files the user attached or named
+        /// may be read by a command (a script that parses an attached spreadsheet), never written.
+        /// </summary>
+        private string? CommandScopeViolation(string command)
+        {
+            if (_scope.EntireComputer || string.IsNullOrWhiteSpace(_scope.RootPath))
+                return null;
+            if (!CommandSafetyReviewer.ReferencesPathOutsideScope(command, _scope.RootPath, out string? offendingPath, _scope.AllowsRead))
+                return null;
+            return offendingPath != null && _scope.AllowsRead(offendingPath)
+                ? $"'{offendingPath}' was given to you to read, not change. Read it with read_file, and write results inside '{_scope.RootPath}'."
+                : $"Strict project scope violation: command references '{offendingPath}', which is outside '{_scope.RootPath}'.";
+        }
+
+        private bool TryResolve(string requested, out string absolute, out string error, bool forRead = false)
         {
             absolute = string.Empty;
             error = string.Empty;
@@ -842,7 +1068,7 @@ namespace Malx_AI.Agent
                 return false;
             }
 
-            if (!_scope.Allows(absolute))
+            if (forRead ? !_scope.AllowsRead(absolute) : !_scope.Allows(absolute))
             {
                 error = $"'{absolute}' is outside the folder this agent is scoped to ({_scope.Describe()}).";
                 return false;

@@ -224,6 +224,11 @@ namespace Malx_AI
             {
                 EnsureLoaded();
                 AxiomSkillDefinition? skill = FindCanvasSkill(Skills.Where(item => item.IsAttached).ToList(), userMessage);
+                // A plain "make me a PDF report" or "create a slide deck" should get the built-in
+                // Skill's contract even when the user never attached it: they should not need to
+                // know Skills exist to get a well-formed deliverable.
+                if (skill == null && NormalChatToolHarness.LooksLikeCanvasRequest(userMessage))
+                    skill = FindCanvasSkill(Skills.Where(item => item.IsBuiltIn).ToList(), userMessage);
                 return skill == null
                     ? null
                     : new SkillCanvasDirective(skill.Id, skill.Name, skill.DeliverableFormat, skill.CanvasContract, skill.SmallModelFormat);

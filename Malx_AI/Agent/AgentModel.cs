@@ -26,6 +26,34 @@ namespace Malx_AI.Agent
         public AgentFatalException(string message, Exception? inner = null) : base(message, inner) { }
     }
 
+    /// <summary>
+    /// The provider refused the request because it no longer fits the model's context window.
+    /// Retrying the same request cannot work; the session compacts its history and goes on.
+    /// </summary>
+    public sealed class AgentContextOverflowException : Exception
+    {
+        public AgentContextOverflowException(string message, Exception? inner = null) : base(message, inner) { }
+
+        private static readonly string[] Phrases =
+        [
+            "context length", "context window", "maximum context", "too many tokens", "prompt is too long",
+            "context_length_exceeded", "reduce the length", "exceeds the available context", "exceed context",
+            "exceeds the context", "input is too long", "request too large", "maximum input length"
+        ];
+
+        /// <summary>True for the error texts providers use for an over-long request (OpenAI, Anthropic, OpenRouter, llama.cpp, vLLM).</summary>
+        public static bool Matches(string? message)
+        {
+            string text = message ?? string.Empty;
+            foreach (string phrase in Phrases)
+            {
+                if (text.Contains(phrase, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+    }
+
     /// <summary>What the model wants next: either a tool call, or a final answer.</summary>
     public sealed record AgentModelReply(AgentToolCall? Call, string? FinalText, string? ProtocolError = null)
     {
@@ -46,6 +74,18 @@ namespace Malx_AI.Agent
         /// (<see cref="AgentNarration.ForUser"/>).
         /// </summary>
         public string? Said { get; init; }
+
+        /// <summary>
+        /// The model's own reasoning for this turn, when the provider returns it (a thinking
+        /// model's reasoning channel). Shown in a collapsed "Thought for …" block; null otherwise.
+        /// </summary>
+        public string? Reasoning { get; init; }
+
+        /// <summary>
+        /// Put in front of this call's result in the history, so the model (and any compacted
+        /// summary of the step) knows something about how it ran, such as a write that was cut short.
+        /// </summary>
+        public string? ObservationNote { get; init; }
     }
 
     /// <summary>
@@ -80,6 +120,13 @@ namespace Malx_AI.Agent
         /// left to finish so its work is not thrown away.
         /// </summary>
         bool IsComposingToolCall => false;
+
+        /// <summary>
+        /// True once the current turn has been streaming output (thinking or text) for a while.
+        /// A user message then waits for the turn to finish rather than throwing that work away:
+        /// a mid-run "any updates?" cancelled five minutes of thinking (owner run, 2026-12-16).
+        /// </summary>
+        bool IsDeepInTurn => false;
     }
 
     /// <summary>

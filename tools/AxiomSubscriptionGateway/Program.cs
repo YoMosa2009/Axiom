@@ -28,6 +28,18 @@ if (args.Length > 0 && args[0] == "--backup-accounts")
     }
 }
 
+if (args is ["--trial-summary"])
+{
+    var trialStore = new FreeTrialStore(Required("AXIOM_ACCOUNTS_DB"), FreeTrialOptions.FromEnvironment());
+    var (claims, granted) = trialStore.Totals();
+    var trialOptions = trialStore.Options;
+    Console.WriteLine(trialOptions.Enabled
+        ? $"Free trial: on, ${trialOptions.AllowanceMicros / 1_000_000m:0.00} for {trialOptions.DurationDays} days, max {trialOptions.MaxGrantsPerDay}/day, total budget {(trialOptions.TotalBudgetMicros > 0 ? $"${trialOptions.TotalBudgetMicros / 1_000_000m:0.00}" : "unlimited")}"
+        : "Free trial: off (set AXIOM_TRIAL_MICROS to turn it on)");
+    Console.WriteLine($"Claims so far: {claims}, credit granted: ${granted / 1_000_000m:0.00}");
+    return 0;
+}
+
 if (args.Length > 0 && args[0] == "--diagnostics-summary")
 {
     int days = args.Length > 1 && int.TryParse(args[1], out int parsedDays) ? parsedDays : 7;
@@ -129,7 +141,8 @@ if (args is ["--serve-accounts"] or ["--serve-sandbox-accounts"])
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
     await stripe.VerifyMonthlyPriceAsync(plan, deadline.Token);
     await using var accounts = AccountGateway.Create(new AccountGatewayOptions(accountDatabase, plan, webhook, portal,
-        origin is null ? null : new Uri(origin, UriKind.Absolute), allowanceMicros, maxActiveSubscribers), email, stripe, inference, port: port);
+        origin is null ? null : new Uri(origin, UriKind.Absolute), allowanceMicros, maxActiveSubscribers,
+        FreeTrialOptions.FromEnvironment()), email, stripe, inference, port: port);
     await accounts.RunAsync();
     return 0;
 }

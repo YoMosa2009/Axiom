@@ -66,7 +66,14 @@ namespace Malx_AI
 
     public sealed record AxiomSubscriptionStatus(string Service, bool Sandbox, decimal MonthlyUsd,
         AxiomSubscriptionBalance Balance, DateTimeOffset? RenewsAt,
-        AxiomSubscriptionUsage? Usage = null, string? ModelLabel = null, string? BillingStatus = null);
+        AxiomSubscriptionUsage? Usage = null, string? ModelLabel = null, string? BillingStatus = null,
+        AxiomSubscriptionTrial? Trial = null);
+
+    /// <summary>The gateway's one-time free credit for a verified account (off unless the gateway offers it).</summary>
+    public sealed record AxiomSubscriptionTrial(bool Offered, bool Eligible, bool Claimed, bool Active,
+        long AllowanceMicros, DateTimeOffset? EndsAt);
+
+    public sealed record AxiomTrialStartResult(bool Granted, HttpStatusCode? StatusCode, string? ErrorCode, string? ErrorMessage);
 
     public sealed record AxiomSubscriptionReadResult(AxiomSubscriptionStatus? Status, bool Unauthorized);
 
@@ -348,6 +355,19 @@ namespace Malx_AI
         // streaming a long deliverable stays well under this; only a runaway/zombie stream hits it.
         // Agent turns that write a whole file in one tool call run long on free tiers.
         private static readonly TimeSpan StreamTotalDurationLimit = TimeSpan.FromMinutes(10);
+
+        /// <summary>
+        /// How long a stream may carry only keep-alives before it counts as stalled. With tools
+        /// attached the first real delta can take minutes on any provider: some return a tool call
+        /// whole rather than streaming its arguments, and free tiers queue. OpenRouter used to get
+        /// 45 seconds here even with tools, so an agent step writing a file was cut off, resent and
+        /// queued again, six times in a row, and the step never finished (owner run, 2026-12-17).
+        /// The agent's own turn watchdog still bounds how long a step may stay silent.
+        /// </summary>
+        internal static TimeSpan FirstContentTimeout(bool customTransport, bool hasTools)
+            => hasTools
+                ? CustomEndpointToolCallFirstContentTimeout
+                : customTransport ? CustomEndpointStreamFirstContentTimeout : StreamFirstContentTimeout;
         // Non-streamed body reads after ResponseHeadersRead have the same unbounded-read exposure.
         private static readonly TimeSpan NonStreamBodyReadTimeout = TimeSpan.FromSeconds(100);
 
@@ -771,13 +791,28 @@ namespace Malx_AI
             return new AxiomSubscriptionLinkResult(null, statusCode, null, null);
         }
 
+        /// <summary>
+        /// Claims the account's one-time free trial. The device key is a one-way hash (see
+        /// <see cref="AxiomTrialDevice"/>); the upstream inference key never leaves the gateway.
+        /// </summary>
+        public async Task<AxiomTrialStartResult> StartAxiomTrialAsync(string deviceKey)
+        {
+            var (statusCode, isSuccess, body) = await SendSubscriptionRequestAsync(
+                HttpMethod.Post, "/subscription/trial", JsonSerializer.Serialize(new { deviceKey }));
+            if (isSuccess)
+                return new AxiomTrialStartResult(true, statusCode, null, null);
+            var (errorCode, errorMessage) = TryParseGatewayError(body);
+            return new AxiomTrialStartResult(false, statusCode, errorCode, errorMessage);
+        }
+
         private async Task<string?> RequestSubscriptionAsync(HttpMethod method, string operation)
         {
             var (_, isSuccess, body) = await SendSubscriptionRequestAsync(method, operation);
             return isSuccess ? body : null;
         }
 
-        private async Task<(HttpStatusCode? StatusCode, bool IsSuccess, string? Body)> SendSubscriptionRequestAsync(HttpMethod method, string operation)
+        private async Task<(HttpStatusCode? StatusCode, bool IsSuccess, string? Body)> SendSubscriptionRequestAsync(
+            HttpMethod method, string operation, string? jsonBody = null)
         {
             string baseUrl;
             string bearerToken;
@@ -799,6 +834,8 @@ namespace Malx_AI
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
             using var request = new HttpRequestMessage(method, baseUrl.TrimEnd('/') + operation);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken);
+            if (jsonBody is not null)
+                request.Content = new StringContent(jsonBody, System.Text.Encoding.UTF8, "application/json");
             try
             {
                 using var response = await CustomEndpointHttp.SendAsync(request, timeout.Token);
@@ -1800,9 +1837,7 @@ namespace Malx_AI
                 // A self-hosted server composing a long tool call (a whole file) sends only
                 // keep-alives until the call is complete, so with tools attached the first real
                 // delta can legitimately take minutes.
-                TimeSpan firstContentTimeout = usesCustomTransport
-                    ? (tools != null && tools.Count > 0 ? CustomEndpointToolCallFirstContentTimeout : CustomEndpointStreamFirstContentTimeout)
-                    : StreamFirstContentTimeout;
+                TimeSpan firstContentTimeout = FirstContentTimeout(usesCustomTransport, tools != null && tools.Count > 0);
 
                 while (true)
                 {
@@ -2002,7 +2037,9 @@ namespace Malx_AI
 
                     // One source per stream (StreamReasoningAccumulator): providers that send
                     // "reasoning" and "reasoning_details" in alternating chunks doubled every word.
-                    reasoningBuilder.Append(reasoningSources.Add(reasoningDelta, reasoningDetailsDelta, reasoningFromContent));
+                    string newReasoning = reasoningSources.Add(reasoningDelta, reasoningDetailsDelta, reasoningFromContent);
+                    reasoningBuilder.Append(newReasoning);
+                    ReasoningStream.Report(newReasoning);
 
                     AppendStreamingToolCalls(delta, toolCallAccumulators);
                     if (onToolCallProgress != null && toolCallAccumulators.Count > 0)
@@ -2012,6 +2049,7 @@ namespace Malx_AI
                         StreamingToolCallAccumulator current = toolCallAccumulators[toolCallAccumulators.Keys.Max()];
                         onToolCallProgress(current.Name.ToString(), current.Arguments.Length);
                     }
+
 
                     if (!anyDeltaReceived
                         && (textBuilder.Length > 0 || reasoningBuilder.Length > 0 || toolCallAccumulators.Count > 0))
@@ -2064,7 +2102,10 @@ namespace Malx_AI
                         await BackendLogService.LogEventAsync(
                             "OpenRouterStreamDegeneration",
                             $"Model:{requestedModelProfile.AliasLabel}\nKind:{failureKind}\nError:{Truncate(providerStreamError, 300)}\nFallback:disabled\nSameModelRetry:{sameModelStreamRetries}\nFirstLine:{firstStreamLineSample}");
-                        if (sameModelStreamRetries < 1)
+                        // Not for a self-hosted server: a stall there usually means the request is queued
+                        // behind other work, and a second copy only lengthens that queue (the first
+                        // keeps running after Axiom hangs up). The agent's own retry waits first.
+                        if (sameModelStreamRetries < 1 && !requestedModelProfile.IsCustomEndpoint)
                         {
                             return await SendMessageStreamInternalAsync(messages, systemPrompt, thinkingEnabled, requestedModelProfile.AliasId, tools, onToken, attemptedModelIds, cancellationToken, displayModelLabel, maxTokensOverride, stopSequences, allowModelFallback: false, sameModelStreamRetries: sameModelStreamRetries + 1, onToolCallProgress: onToolCallProgress, disableToolCalls: disableToolCalls);
                         }
@@ -2123,7 +2164,9 @@ namespace Malx_AI
                     usage,
                     cutOffByLimit);
             }
-            catch (Exception ex)
+            // A Stop press is not a failure: 9 of 10 "OpenRouterStreamFailed" errors in the owner's
+            // log were the user cancelling, which buried the one real network fault.
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 await BackendLogService.LogErrorAsync("OpenRouterStreamFailed", ex);
                 throw;
@@ -2336,7 +2379,13 @@ namespace Malx_AI
             {
                 // A server that lists reasoning_effort controls thinking, so say "off" plainly
                 // instead of leaving it to the server's own default for the loaded model.
-                payload["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false };
+                // Templates differ in which switch they read: Qwen-style ones read enable_thinking,
+                // gpt-oss-style ones read reasoning_effort (and cannot turn thinking off, only down).
+                // A model kept thinking at length with only the first sent (owner runs, 2026-12-17),
+                // so both go; a template ignores a variable it does not use.
+                payload["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false, ["reasoning_effort"] = "low" };
+                if (_customEndpointSupportsReasoningEffort)
+                    payload["reasoning_effort"] = "low";
             }
 
             if (tools != null && tools.Count > 0 && SupportsParameter(modelId, "tools"))

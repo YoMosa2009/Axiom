@@ -1,6 +1,6 @@
 # Axiom Privacy Policy
 
-*Last updated: 2026-11-22*
+*Last updated: 2026-12-15*
 
 Axiom is built local-first. Your conversations, files, settings, and third-party API keys stay on your Windows PC unless you explicitly send a prompt to a cloud provider or connect an integration.
 
@@ -20,6 +20,7 @@ If you sign in to **Axiom Cloud** in Settings → Cloud AI:
 - **Account & Sign-In:** We store your email address, salted hashes of email verification codes, session tokens (expired automatically after 30 days), and any generated recovery key hash so you can sign in and restore your subscription.
 - **Payments:** Checkout and card details are processed directly by **Stripe** (`checkout.stripe.com` and `billing.stripe.com`). Axiom never sees or stores your full card number; we store only the Stripe customer identifier, active subscription period timestamps, billing status, and aggregated micro-USD usage totals per request/window.
 - **Prompts & Attachments in Cloud Mode:** Prompts, attached images, and enabled tool payloads sent through Axiom Cloud are forwarded to the configured upstream inference provider (DigitalOcean via OpenRouter or configured upstream endpoint) solely to generate your response and settle exact request cost. **Prompts and responses are not stored in the subscription account database.**
+- **Free trial:** If you start the free trial, the gateway stores one-way hashes of your email address (with "+tag" aliases folded) and of a one-way hash of your Windows machine ID, so each person and computer gets one trial. The raw machine ID never leaves your PC, and neither hash can be turned back into it.
 - **Backups:** Account and ledger databases are backed up periodically for disaster recovery with temporary email codes, session tokens, and checkout locks scrubbed from snapshots.
 
 ## 4. Bring-Your-Own-Key (OpenRouter), Hybrid Local, and Connectors

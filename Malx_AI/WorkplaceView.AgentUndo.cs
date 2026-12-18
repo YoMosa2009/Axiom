@@ -28,6 +28,14 @@ namespace Malx_AI
             ClearAgentUndo();
             var journal = new AgentRunJournal(Path.Combine(fileBackup.Root, "runs", DateTime.Now.ToString("HHmmss_fff")));
             fileBackup.Journal = journal;
+            // The message that started this run becomes its checkpoint: rewinding to it undoes the run.
+            Dispatcher.Invoke(() =>
+            {
+                WorkplaceChatMessage? starter = _chatCards.LastOrDefault(c => string.Equals(c.Role, "user", StringComparison.Ordinal));
+                if (starter != null && starter.CheckpointRoot == null)
+                    starter.CheckpointRoot = journal.Root;
+                _journalsByRoot[journal.Root] = journal;
+            });
             return journal;
         }
 

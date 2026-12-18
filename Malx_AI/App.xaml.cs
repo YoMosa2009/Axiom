@@ -159,6 +159,7 @@ namespace Malx_AI
             WindowsToastNotificationService.Initialize();
             // Optional per-model sampling overrides (see ModelSettingsRegistry); absent by default.
             OpenRouterChatService.ModelSettingsUserFilePath = Path.Combine(AppDataPaths.Root, "model_settings.json");
+            CloudToolReliability.UseStoragePath(Path.Combine(AppDataPaths.Root, "cloud_tool_reliability.json"));
             if (!IsUpdateHelperProcess)
                 DiagnosticsService.Start("start");
             base.OnStartup(e);
@@ -244,7 +245,7 @@ namespace Malx_AI
             Debug.WriteLine($"Unhandled dispatcher exception: {e.Exception}");
             DiagnosticsService.RecordCrash("App.DispatcherUnhandledException", e.Exception);
             _ = BackendLogService.LogErrorAsync("App.DispatcherUnhandledException", e.Exception);
-            MessageBox.Show(BuildUserFacingErrorText(e.Exception, critical: false), "Axiom — Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            AxiomDialog.Show(BuildUserFacingErrorText(e.Exception, critical: false), "Axiom — Error", MessageBoxButton.OK, MessageBoxImage.Error);
             e.Handled = true;
         }
 

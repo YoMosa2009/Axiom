@@ -789,7 +789,8 @@ namespace Malx_AI
         private List<OpenRouterMessage> BuildOpenRouterConversationHistory(List<ChatMessage> selectedHistoryMessages)
         {
             var history = new List<OpenRouterMessage>();
-            int tokenBudget = CloudHistoryTokenBudget;
+            int tokenBudget = Math.Max(CloudHistoryTokenBudget, NormalChatToolHarness.ComputeHistoryTokenBudget(
+                _openRouterChatService.GetApproximateContextWindowTokens(_selectedOpenRouterModelId)));
 
             foreach (ChatMessage message in selectedHistoryMessages ?? [])
             {
@@ -1022,21 +1023,178 @@ namespace Malx_AI
             // MCP / Cloud Connectors: only when Cloud Mode is active (this method is cloud-only)
             // and at least one connector is connected. @mentions focus those connectors in the system
             // prompt; tools for all connected connectors remain available for seamless use.
+            _deferredConnectorTools = null;
             if (_mcpConnectorService != null && _cloudModeActive)
             {
-                foreach (McpToolDefinition mcpTool in _mcpConnectorService.GetActiveTools(mentionedHandles: null))
+                // Sorted, so the same connectors always give the same request (prompt cache).
+                List<McpToolDefinition> mcpTools = _mcpConnectorService.GetActiveTools(mentionedHandles: null)
+                    .OrderBy(t => t.ConnectorId, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                List<ConnectorToolCatalog.Tool> catalog = mcpTools
+                    .Select(t => new ConnectorToolCatalog.Tool(t.Name, t.Description, t.ParametersSchema.ToJsonString(), ConnectorGroupName(t)))
+                    .ToList();
+
+                if (ConnectorToolCatalog.ShouldDefer(catalog, _openRouterChatService.GetApproximateContextWindowTokens(_selectedOpenRouterModelId)))
                 {
-                    tools.Add(new OpenRouterToolDefinition(
-                        mcpTool.Name,
-                        mcpTool.Description,
-                        mcpTool.ParametersSchema));
+                    // Too many or too large for this model's window: a catalog, a search and one
+                    // call tool instead. The connector tools still run through the same checks.
+                    _deferredConnectorTools = catalog;
+                    tools.Add(ConnectorSearchToolDefinition);
+                    tools.Add(ConnectorCallToolDefinition);
+                }
+                else
+                {
+                    foreach (McpToolDefinition mcpTool in mcpTools)
+                    {
+                        tools.Add(new OpenRouterToolDefinition(
+                            mcpTool.Name,
+                            mcpTool.Description,
+                            mcpTool.ParametersSchema));
+                    }
                 }
 
                 // If the user @mentioned disconnected connectors only, still no MCP tools — fine.
                 _ = mentionedMcpHandles;
             }
 
+            // Several look-ups in one request (ToolProgram). Only tools that read: a step never
+            // sends, creates or deletes anything, so no step needs the user's confirmation.
+            _cloudProgramTools = tools
+                .Select(t => t.Name)
+                .Where(name => name is "web_search" or "calculate" or ConnectorToolCatalog.SearchToolName
+                    || name == ConversationEvidence.ToolDefinition.Name
+                    || (_mcpConnectorService?.TryResolveTool(name, out _) == true && !NormalChatToolHarness.IsMutatingConnectorTool(name)))
+                .ToList();
+            if (_cloudProgramTools.Count > 0)
+                tools.Add(new OpenRouterToolDefinition(ToolProgram.ToolName, ToolProgram.Description(_cloudProgramTools), ToolProgram.Schema(_cloudProgramTools)));
+
             return tools;
+        }
+
+        // The tools a run_tool_steps call may use this turn, and the tools this message may not use.
+        private List<string> _cloudProgramTools = [];
+        private IReadOnlyDictionary<string, string> _cloudTurnUnavailable = new Dictionary<string, string>();
+
+        /// <summary>Runs a run_tool_steps call: each step is an ordinary tool call, in order.</summary>
+        private async Task<CloudToolExecutionResult> ExecuteCloudToolProgramAsync(
+            OpenRouterToolCall toolCall, string originalUserMessage, IReadOnlyList<OpenRouterMessage> conversationMessages, CancellationToken token)
+        {
+            if (!ToolProgram.TryParse(toolCall.ArgumentsJson, _cloudProgramTools, out List<ToolProgram.Step> steps, out string error))
+                return new CloudToolExecutionResult { Name = ToolProgram.ToolName, Result = error };
+
+            int index = 0;
+            var (text, ran, allOk) = await ToolProgram.RunAsync(steps, async step =>
+            {
+                index++;
+                if (_cloudTurnUnavailable.TryGetValue(step.Tool, out string? reason))
+                    return new ToolProgram.StepResult(false, NormalChatToolHarness.ToolOffThisTurnResult(step.Tool, reason));
+                CloudToolExecutionResult result = await ExecuteCloudToolCallAsync(
+                    new OpenRouterToolCall($"{toolCall.Id}_s{index}", step.Tool, step.ArgumentsJson),
+                    originalUserMessage, conversationMessages, token);
+                string output = result.Result ?? string.Empty;
+                CloudToolOutcome outcome = CloudToolReliability.Classify(output);
+                CloudToolReliability.Record(_selectedOpenRouterModelId, step.Tool, outcome);
+                return new ToolProgram.StepResult(outcome == CloudToolOutcome.Ok && !output.TrimStart().StartsWith("ERROR", StringComparison.Ordinal), output);
+            });
+            await BackendLogService.LogEventAsync("CloudToolProgram", $"Steps:{steps.Count}\nRan:{ran}\nAllOk:{allOk}");
+            return new CloudToolExecutionResult { Name = ToolProgram.ToolName, Result = text };
+        }
+
+        // Connector tools held back this turn (loaded through connector_tool_search), or null.
+        private List<ConnectorToolCatalog.Tool>? _deferredConnectorTools;
+
+        private string ConnectorGroupName(McpToolDefinition tool) =>
+            _mcpConnectorService != null && _mcpConnectorService.TryResolveTool(tool.Name, out McpConnectorInfo? info) && info != null
+                ? info.DisplayName
+                : tool.ConnectorId;
+
+        private static readonly OpenRouterToolDefinition ConnectorSearchToolDefinition = new(
+            ConnectorToolCatalog.SearchToolName,
+            "Find the connector tool (Gmail, Google Drive, GitHub, Todoist and other connected apps) for what you want to do. Returns the best matching tools with their exact parameters.",
+            new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject
+                {
+                    ["query"] = new JsonObject
+                    {
+                        ["type"] = "string",
+                        ["description"] = "The app and the action, in a few words, e.g. 'gmail search inbox' or 'github create issue'."
+                    }
+                },
+                ["required"] = new JsonArray("query"),
+                ["additionalProperties"] = false
+            });
+
+        private static readonly OpenRouterToolDefinition ConnectorCallToolDefinition = new(
+            ConnectorToolCatalog.CallToolName,
+            "Run a connector tool found with connector_tool_search.",
+            new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject
+                {
+                    ["name"] = new JsonObject
+                    {
+                        ["type"] = "string",
+                        ["description"] = "The tool's exact name from connector_tool_search."
+                    },
+                    ["arguments"] = new JsonObject
+                    {
+                        ["type"] = "object",
+                        ["description"] = "The tool's arguments, following the parameters connector_tool_search returned."
+                    }
+                },
+                ["required"] = new JsonArray("name", "arguments"),
+                ["additionalProperties"] = false
+            });
+
+        /// <summary>
+        /// Runs connector_tool_search and connector_call. A call becomes an ordinary connector
+        /// tool call, so it passes the same private-by-default rule and write confirmation.
+        /// </summary>
+        private async Task<CloudToolExecutionResult?> TryExecuteDeferredConnectorToolAsync(
+            string name, JsonElement root, OpenRouterToolCall toolCall, string originalUserMessage,
+            IReadOnlyList<OpenRouterMessage> conversationMessages, CancellationToken token)
+        {
+            if (string.Equals(name, ConnectorToolCatalog.SearchToolName, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!NormalChatToolHarness.TryReadStringArgument(root, "query", out string query))
+                    return new CloudToolExecutionResult { Name = name, Result = NormalChatToolHarness.MissingArgumentError(name, "query") };
+                var matches = ConnectorToolCatalog.Search(_deferredConnectorTools ?? [], query);
+                return new CloudToolExecutionResult { Name = name, Result = ConnectorToolCatalog.FormatSearchResult(matches, query) };
+            }
+
+            if (!string.Equals(name, ConnectorToolCatalog.CallToolName, StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            if (!NormalChatToolHarness.TryReadStringArgument(root, "name", out string target))
+                return new CloudToolExecutionResult { Name = name, Result = NormalChatToolHarness.MissingArgumentError(name, "name") };
+            target = target.Trim();
+            if (_deferredConnectorTools == null
+                || !_deferredConnectorTools.Any(t => string.Equals(t.Name, target, StringComparison.OrdinalIgnoreCase)))
+            {
+                return new CloudToolExecutionResult
+                {
+                    Name = name,
+                    Result = $"ERROR: there is no tool named '{target}' among the connector tools. Call {ConnectorToolCatalog.SearchToolName} first and use a name it returns."
+                };
+            }
+
+            string argumentsJson = "{}";
+            if (root.TryGetProperty("arguments", out JsonElement args))
+            {
+                argumentsJson = args.ValueKind switch
+                {
+                    JsonValueKind.Object => args.GetRawText(),
+                    JsonValueKind.String => args.GetString() ?? "{}",
+                    _ => "{}"
+                };
+            }
+
+            return await ExecuteCloudToolCallAsync(new OpenRouterToolCall(toolCall.Id, target, argumentsJson),
+                originalUserMessage, conversationMessages, token);
         }
 
         private static readonly string[] CalculationSignalWords =
@@ -1126,12 +1284,28 @@ namespace Malx_AI
             // Merely exposing the tool does not execute it. The Project Canvas instruction
             // tells the model to call Java only when it materially validates the artifact.
             bool includeRunJava = projectCanvasRequested;
+            // Every turn declares the same tools in the same order, so the provider's prompt cache
+            // keeps working; what this message may not use is said in a note on the message and
+            // enforced when a call arrives.
             IReadOnlyList<OpenRouterToolDefinition> tools = BuildCloudToolDefinitions(
                 mentionedMcpHandles,
-                includeWebSearch,
-                includeRunPython,
-                includeCalculate,
-                includeRunJava);
+                includeWebSearch: true,
+                includeRunPython: true,
+                includeCalculate: true,
+                includeRunJava: true);
+            var unavailableThisTurn = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (!includeWebSearch)
+                unavailableThisTurn["web_search"] = "Web Search is off and the user did not ask for a search";
+            if (!includeRunPython)
+                unavailableThisTurn["run_python"] = "this message does not need code to run";
+            if (!includeCalculate)
+                unavailableThisTurn["calculate"] = "this message has no calculation";
+            if (!includeRunJava)
+                unavailableThisTurn["run_java"] = "only for checking a Project Canvas artifact";
+            _cloudTurnUnavailable = unavailableThisTurn;
+            string toolNotice = NormalChatToolHarness.BuildTurnToolNotice(unavailableThisTurn);
+            if (toolNotice.Length > 0)
+                messages[^1] = messages[^1] with { Text = toolNotice + "\n\n" + messages[^1].Text };
             var reasoningParts = new List<string>();
             int toolCallCount = 0;
             int sandboxExecutionCount = 0;
@@ -1141,8 +1315,17 @@ namespace Malx_AI
             var cutOffText = new StringBuilder();
             int cutOffContinuations = 0;
             int repeatOnlyRounds = 0;
+            int webSearchCount = 0;
+            _cloudTurnToolNames = tools.Select(t => t.Name).ToList();
             if (tools.Count > 0)
+            {
                 systemPrompt += "\n\n" + CloudFinishInOneReplyRule;
+                if (_deferredConnectorTools != null)
+                    systemPrompt += "\n\n" + ConnectorToolCatalog.BuildCatalog(_deferredConnectorTools);
+                string toolHabits = CloudToolReliability.BuildHints(_selectedOpenRouterModelId, _cloudTurnToolNames);
+                if (toolHabits.Length > 0)
+                    systemPrompt += "\n\n" + toolHabits;
+            }
 
             int toolLoopLimit = EffortPolicy.ScaleToolBudget(CloudToolLoopIterationLimit, capability: null);
             try
@@ -1206,6 +1389,13 @@ namespace Malx_AI
                             continue;
                         }
 
+                        string calledName = toolCall?.Name?.Trim() ?? string.Empty;
+                        if (unavailableThisTurn.TryGetValue(calledName, out string? offReason))
+                        {
+                            messages.Add(new OpenRouterMessage("tool", NormalChatToolHarness.ToolOffThisTurnResult(calledName, offReason), toolCall?.Id, AgentStep: true));
+                            continue;
+                        }
+
                         ranSomethingNew = true;
                         // The limit is for models that keep building an artifact in code. Sums
                         // from the calculator are not that, and count only against the round limit.
@@ -1219,7 +1409,25 @@ namespace Malx_AI
                             pythonSessionStarted = true;
                         }
 
-                        CloudToolExecutionResult executionResult = await ExecuteCloudToolCallAsync(toolCall, userMsg, messages, token);
+                        bool isWebSearch = string.Equals(toolCall?.Name?.Trim(), "web_search", StringComparison.OrdinalIgnoreCase);
+                        int programSearches = string.Equals(calledName, ToolProgram.ToolName, StringComparison.OrdinalIgnoreCase)
+                            ? ToolProgram.CountSteps(toolCall?.ArgumentsJson, "web_search", _cloudProgramTools)
+                            : 0;
+                        if (programSearches > 0)
+                        {
+                            isWebSearch = true;
+                            webSearchCount += programSearches - 1;
+                        }
+                        if (isWebSearch && ++webSearchCount > NormalChatToolHarness.MaxWebSearchesPerTurn)
+                        {
+                            // Owner logs (2026-12-08): 26 searches in one turn, 7 timed out, no answer.
+                            messages.Add(new OpenRouterMessage("tool", NormalChatToolHarness.WebSearchLimitResult, toolCall?.Id, AgentStep: true));
+                            forceNoToolsSynthesis = true;
+                            continue;
+                        }
+
+                        CloudToolExecutionResult executionResult = await ExecuteCloudToolCallAsync(toolCall!, userMsg, messages, token);
+                        CloudToolReliability.Record(_selectedOpenRouterModelId, toolCall!.Name, CloudToolReliability.Classify(executionResult.Result));
                         string boundedToolResult = BuildCloudToolResultMessage(executionResult.Result, toolCall.Name);
                         messages.Add(new OpenRouterMessage("tool", boundedToolResult, toolCall.Id, AgentStep: true));
                     }
@@ -1285,7 +1493,8 @@ namespace Malx_AI
 
         private const string CloudFinishInOneReplyRule =
             "Finish the whole request in this reply. Use tools as many times as the work needs, and do not stop to ask whether you should continue. "
-            + "Ask the user only for information you cannot get yourself, or before something destructive.";
+            + "Ask the user only for information you cannot get yourself, or before something destructive. "
+            + "When you need several lookups, call those tools together in one reply, or use run_tool_steps when a later lookup needs an earlier result.";
 
         private static bool IsCloudSandboxToolCall(OpenRouterToolCall? toolCall)
         {
@@ -1361,15 +1570,38 @@ namespace Malx_AI
             if (normalizedName == "recall_context") return new CloudToolExecutionResult { Result = ConversationEvidence.RecallJson(toolCall.ArgumentsJson) };
             ConversationEvidence.Current?.Record("Chat call: " + normalizedName, toolCall.ArgumentsJson);
 
+            string normalizedArguments = NormalChatToolHarness.NormalizeArgumentsJson(toolCall.ArgumentsJson);
+            JsonDocument argsDocument;
             try
             {
-                using JsonDocument argsDocument = JsonDocument.Parse(string.IsNullOrWhiteSpace(toolCall.ArgumentsJson) ? "{}" : toolCall.ArgumentsJson);
+                argsDocument = JsonDocument.Parse(normalizedArguments);
+            }
+            catch (JsonException)
+            {
+                return new CloudToolExecutionResult { Name = normalizedName, Result = NormalChatToolHarness.InvalidArgumentsError(normalizedName) };
+            }
+
+            try
+            {
+                using var ownedArgs = argsDocument;
                 JsonElement root = argsDocument.RootElement;
+
+                if (string.Equals(normalizedName, ToolProgram.ToolName, StringComparison.OrdinalIgnoreCase))
+                    return await ExecuteCloudToolProgramAsync(toolCall, originalUserMessage, conversationMessages, token);
+
+                if (_deferredConnectorTools != null)
+                {
+                    CloudToolExecutionResult? deferred = await TryExecuteDeferredConnectorToolAsync(
+                        normalizedName, root, toolCall, originalUserMessage, conversationMessages, token);
+                    if (deferred != null)
+                        return deferred;
+                }
 
                 if (string.Equals(normalizedName, "web_search", StringComparison.OrdinalIgnoreCase))
                 {
+                    if (!NormalChatToolHarness.TryReadStringArgument(root, "query", out string query))
+                        return new CloudToolExecutionResult { Name = normalizedName, Result = NormalChatToolHarness.MissingArgumentError("web_search", "query") };
                     StartToolActivityIndicator("Searching the web");
-                    string query = root.TryGetProperty("query", out JsonElement queryElement) ? queryElement.GetString() ?? string.Empty : string.Empty;
                     string contextualQuery = ConversationSearchContext.BuildContextualSearchPrompt(
                         query,
                         BuildCloudToolSearchTurns(conversationMessages));
@@ -1394,8 +1626,9 @@ namespace Malx_AI
 
                 if (string.Equals(normalizedName, "run_python", StringComparison.OrdinalIgnoreCase))
                 {
+                    if (!NormalChatToolHarness.TryReadStringArgument(root, "code", out string code))
+                        return new CloudToolExecutionResult { Name = normalizedName, Result = NormalChatToolHarness.MissingArgumentError("run_python", "code") };
                     StartToolActivityIndicator("Running Python");
-                    string code = root.TryGetProperty("code", out JsonElement codeElement) ? codeElement.GetString() ?? string.Empty : string.Empty;
                     PythonCodeExecutionOutcome outcome = await ExecuteAndRepairPythonCodeAsync(code, string.Empty, originalUserMessage, token, true);
                     return new CloudToolExecutionResult
                     {
@@ -1406,8 +1639,9 @@ namespace Malx_AI
 
                 if (string.Equals(normalizedName, "calculate", StringComparison.OrdinalIgnoreCase))
                 {
+                    if (!NormalChatToolHarness.TryReadStringArgument(root, "expression", out string expression))
+                        return new CloudToolExecutionResult { Name = normalizedName, Result = NormalChatToolHarness.MissingArgumentError("calculate", "expression") };
                     StartToolActivityIndicator("Calculating");
-                    string expression = root.TryGetProperty("expression", out JsonElement expressionElement) ? expressionElement.GetString() ?? string.Empty : string.Empty;
                     if (!CalculatorToolAgent.TryEvaluateExpression(expression, out string resultText))
                         resultText = "Calculator could not evaluate the requested expression.";
 
@@ -1420,10 +1654,9 @@ namespace Malx_AI
 
                 if (string.Equals(normalizedName, "run_java", StringComparison.OrdinalIgnoreCase))
                 {
+                    if (!NormalChatToolHarness.TryReadStringArgument(root, "code", out string code))
+                        return new CloudToolExecutionResult { Name = normalizedName, Result = NormalChatToolHarness.MissingArgumentError("run_java", "code") };
                     StartToolActivityIndicator("Running Java");
-                    string code = root.TryGetProperty("code", out JsonElement codeElement)
-                        ? codeElement.GetString() ?? string.Empty
-                        : string.Empty;
                     string result = await JavaExecutionService.ExecuteAsync(code, token);
                     return new CloudToolExecutionResult
                     {
@@ -1446,9 +1679,18 @@ namespace Malx_AI
                                 : normalizedName.StartsWith("todoist_", StringComparison.OrdinalIgnoreCase)
                                     ? "Todoist"
                                     : mcpConnector.DisplayName;
+                    string connectorArguments = NormalChatToolHarness.EnforcePrivateByDefault(
+                        normalizedName, normalizedArguments, originalUserMessage);
+                    if (NormalChatToolHarness.IsMutatingConnectorTool(normalizedName)
+                        && !await ConfirmConnectorWriteAsync(mcpConnector.DisplayName, normalizedName, connectorArguments))
+                    {
+                        await BackendLogService.LogEventAsync("MainWindow.ConnectorWriteDeclined", normalizedName);
+                        return new CloudToolExecutionResult { Name = normalizedName, Result = NormalChatToolHarness.DeclinedToolResult };
+                    }
+
                     StartToolActivityIndicator(activity);
                     McpToolExecutionResult mcpResult = await _mcpConnectorService
-                        .ExecuteToolAsync(normalizedName, toolCall.ArgumentsJson ?? "{}", token)
+                        .ExecuteToolAsync(normalizedName, connectorArguments, token)
                         .ConfigureAwait(false);
                     return new CloudToolExecutionResult
                     {
@@ -1460,7 +1702,7 @@ namespace Malx_AI
                 return new CloudToolExecutionResult
                 {
                     Name = normalizedName,
-                    Result = $"Unsupported tool: {normalizedName}"
+                    Result = NormalChatToolHarness.UnknownToolError(normalizedName, _cloudTurnToolNames)
                 };
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -1479,6 +1721,25 @@ namespace Malx_AI
             {
                 StopToolActivityIndicator();
             }
+        }
+
+        // The tools declared on the current Normal Chat turn, for "no such tool" errors.
+        private IReadOnlyList<string> _cloudTurnToolNames = [];
+
+        /// <summary>
+        /// Asks before a connector tool changes something outside Axiom (send, create, delete,
+        /// publish). A model once published the owner's resume as a public gist unasked.
+        /// </summary>
+        private async Task<bool> ConfirmConnectorWriteAsync(string connectorName, string toolName, string argumentsJson)
+        {
+            string summary = NormalChatToolHarness.DescribeToolCallForConfirmation(toolName, argumentsJson);
+            return await Dispatcher.InvokeAsync(() => AxiomDialog.Show(
+                this,
+                $"The model wants to use {connectorName} to make a change:\n\n{summary}\n\nAllow it?",
+                "Allow this action?",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question,
+                MessageBoxResult.No) == MessageBoxResult.Yes);
         }
 
         private async Task HandleCloudChatRequestAsync(string userMsg, CancellationToken token)
@@ -1570,14 +1831,20 @@ namespace Malx_AI
                     ? toolLoopResult.Usage.CompletionTokens
                     : Math.Max(1, (toolLoopResult.ResponseText?.Length ?? 0) / 4);
 
+                // A canvas page or SVG is checked, and fixed once if needed, before it is shown.
+                string finalResponseText = await PreflightCloudCanvasResponseAsync(userMsg, toolLoopResult.ResponseText ?? string.Empty, token);
+
                 await FinalizeCloudStreamingMessageAsync(
-                    toolLoopResult.ResponseText,
+                    finalResponseText,
                     toolLoopResult.ReasoningText,
                     generationStopped: false,
                     toolLoopResult.Usage);
 
                 await Dispatcher.InvokeAsync(() =>
-                    ApplyNormalChatCanvasRouting(_currentStreamingMessage, userMsg, toolLoopResult.ResponseText));
+                {
+                    ArmCanvasRuntimeRepair(userMsg, _currentStreamingMessage, finalResponseText);
+                    ApplyNormalChatCanvasRouting(_currentStreamingMessage, userMsg, finalResponseText);
+                });
 
                 ShowTransientStatus($"Tokens: {_tokenCount}  •  Mode: Cloud ({_openRouterChatService.ResolveModelLabel(_selectedOpenRouterModelId)})");
                 _currentStreamingMessage = null;
@@ -1800,6 +2067,13 @@ namespace Malx_AI
                     : uiSnapshot.ChatMessages;
                 List<ChatMessage> selectedHistoryMessages = SelectRelevantChatHistory(userMsg, historyMessages, uiSnapshot.ContextSize, uiSnapshot.ChatDocuments);
                 List<OpenRouterMessage> conversationHistory = BuildOpenRouterConversationHistory(selectedHistoryMessages);
+
+                // The user's standing rules from every earlier turn, including turns history
+                // selection left out, so "no tables" said ten turns ago still holds.
+                AppendTurnBlock(turnContext, ConstraintLedger.BuildBlock(historyMessages
+                    .Where(msg => string.Equals(msg.Role, "user", StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(msg.Content, userMsg, StringComparison.Ordinal))
+                    .Select(msg => msg.Content)));
 
                 return new CloudChatRequestContext
                 {

@@ -28,6 +28,8 @@ namespace Malx_AI
         public uint CriticContextSize { get; set; } = 8192;
         public bool AutoOptimizeRoleContexts { get; set; } = true;
         public List<WorkplaceChatMessageDto> ChatCards { get; set; } = new();
+        /// <summary>The session's long goal (/goal), if any. A goal that was working is restored paused.</summary>
+        public WorkplaceGoalState? Goal { get; set; }
         public List<WorkplaceDocumentDto> Documents { get; set; } = new();
         /// <summary>
         /// Stable identity for the durable, project-owned attachment store.  One Workplace
@@ -67,6 +69,10 @@ namespace Malx_AI
         public List<WorkplaceFileChange> FileChanges { get; set; } = new();
         /// <summary>Model name shown in an agent card's header; null for other roles and older sessions.</summary>
         public string? ModelLabel { get; set; }
+        /// <summary>On a user message that started an agent run: the run's undo record folder (its checkpoint).</summary>
+        public string? CheckpointRoot { get; set; }
+        /// <summary>The model's reasoning during the run, when it returned any; null for older sessions.</summary>
+        public string? Thinking { get; set; }
     }
 
     public sealed class WorkplaceDocumentDto

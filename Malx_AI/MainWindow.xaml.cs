@@ -269,6 +269,8 @@ namespace Malx_AI
         private bool _isApplyingMcpMentionCompletion;
         private bool _isRefreshingMcpConnectorsUi;
         private ScrollViewer? _chatDisplayScrollViewer;
+        private ChatScrollFollower? _chatScrollFollower;
+        private bool _chatFollowResumePending;
         private int _coordinatedPersistenceVersion;
         private bool _cloudModeActive;
         private string _selectedOpenRouterModelId = OpenRouterChatService.DefaultModelId;
@@ -394,26 +396,11 @@ namespace Malx_AI
         private const string ReasoningOnlyResponseNotice = "The model spent this turn on reasoning and returned no answer. Open \u201CView reasoning\u201D to see it, or turn Thinking off (or raise the response limit) and try again.";
         private const string LocalMathLatexInstruction = "When writing mathematical expressions, use LaTeX notation. Use single dollar signs for inline math and double dollar signs for standalone equations on their own line.";
 
+        // One steady heading: a rotating set of chatbot pleasantries ("I'm here to help") read as a
+        // generic chat wrapper.
         private static readonly string[] EmptyChatGreetings =
         [
-            "What's on your mind",
-            "What are we solving today",
-            "What do you want to explore",
-            "Ready when you are",
-            "What's the goal today",
-            "Let's get to work",
-            "What do you need",
-            "Ask me anything",
-            "Take your time",
-            "Let's figure it out",
-            "Where should we begin",
-            "I'm here to help",
-            "Your next step",
-            "Let's make progress",
-            "What matters most",
-            "Tell me your idea",
-            "Let's think it through",
-            "You've got this"
+            "What are we working on?"
         ];
 
         private const string NormalChatAttachmentDialogFilter = "Supported files (documents;spreadsheets;presentations;e-books;notebooks;code;images)|*.pdf;*.txt;*.md;*.markdown;*.json;*.jsonc;*.xml;*.yaml;*.yml;*.toml;*.csv;*.tsv;*.xlsx;*.docx;*.pptx;*.odt;*.ods;*.odp;*.epub;*.ipynb;*.rtf;*.log;*.ini;*.config;*.cs;*.js;*.ts;*.jsx;*.tsx;*.html;*.htm;*.css;*.sql;*.py;*.java;*.cpp;*.c;*.h;*.go;*.rs;*.rb;*.php;*.ps1;*.bat;*.sh;*.tex;*.srt;*.vtt;*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp|Documents (*.pdf;*.docx;*.pptx;*.odt;*.odp;*.epub;*.rtf;*.txt;*.md)|*.pdf;*.docx;*.pptx;*.odt;*.odp;*.epub;*.rtf;*.txt;*.md;*.markdown|Spreadsheets and data (*.xlsx;*.ods;*.csv;*.tsv;*.json;*.ipynb)|*.xlsx;*.ods;*.csv;*.tsv;*.json;*.ipynb|Images (*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp|All files (*.*)|*.*";
@@ -434,12 +421,19 @@ namespace Malx_AI
         private readonly GenerationMonitor _generationMonitor = new();
         private GenerationReadout? _generationReadout;
 
+        /// <summary>The Chat composer's microphone: voice typing into the prompt box.</summary>
+        private DictationController _chatDictation = null!;
+
         public MainWindow()
         {
             try
             {
                 InitializeComponent();
                 InitializeReplyContext();
+                _chatDictation = new DictationController(ChatMicButton,
+                    () => InputBox.Text,
+                    text => { InputBox.Text = text; InputBox.CaretIndex = text.Length; },
+                    problem => AxiomDialog.Show(this, problem, "Voice typing", MessageBoxButton.OK, MessageBoxImage.Information));
                 Deactivated += (_, _) =>
                 {
                     WorkplaceViewControl?.CloseAllPopups();
@@ -1301,7 +1295,7 @@ namespace Malx_AI
 
             if (!UpdateCheckService.CanApplyUpdates)
             {
-                MessageBox.Show(
+                AxiomDialog.Show(
                     "Automatic installation is disabled in Visual Studio/Debug builds. Test it from a clean Release publish ZIP.",
                     "Axiom updater",
                     MessageBoxButton.OK,
@@ -1541,7 +1535,7 @@ namespace Malx_AI
         {
             if (sender is Button b && b.Tag is PinnedMessageEntry p)
             {
-                MessageBox.Show(p.Content, $"Pinned Message ({p.Timestamp:HH:mm:ss})", MessageBoxButton.OK, MessageBoxImage.Information);
+                AxiomDialog.Show(p.Content, $"Pinned Message ({p.Timestamp:HH:mm:ss})", MessageBoxButton.OK, MessageBoxImage.Information);
             }
         }
 
@@ -1666,7 +1660,7 @@ namespace Malx_AI
 
             UpdateTokenUsageIndicator();
             UpdateNormalChatChrome();
-            ScrollChatToEnd();
+            ScrollChatToEnd(resume: true);
         }
 
         private async void RegenerateMessage_Click(object sender, RoutedEventArgs e)
@@ -1936,7 +1930,7 @@ namespace Malx_AI
             }
             catch (Exception ex)
             {
-                MessageBox.Show(
+                AxiomDialog.Show(
                     "Could not open the data folder:\n" + ex.Message,
                     "Open data folder",
                     MessageBoxButton.OK,
@@ -1946,7 +1940,7 @@ namespace Malx_AI
 
         private void ResetLocalAppDataButton_Click(object sender, RoutedEventArgs e)
         {
-            MessageBoxResult confirm = MessageBox.Show(
+            MessageBoxResult confirm = AxiomDialog.Show(
                 "This permanently deletes chats, Workplace sessions, menu/settings values, connectors, API keys, and caches " +
                 "for this app profile only:\n\n" + AppDataPaths.Root +
                 "\n\nIt does not modify the installed/published app files. Other profiles (for example Axiom-Dev vs Axiom) are left alone." +
@@ -1960,7 +1954,7 @@ namespace Malx_AI
 
             if (!AppDataPaths.TryResetAllLocalData(out string? error))
             {
-                MessageBox.Show(
+                AxiomDialog.Show(
                     "Could not fully reset local data:\n" + (error ?? "Unknown error") +
                     "\n\nClose Axiom and delete the folder manually if needed.",
                     "Reset failed",
@@ -1969,7 +1963,7 @@ namespace Malx_AI
                 return;
             }
 
-            MessageBox.Show(
+            AxiomDialog.Show(
                 "Local app data was cleared (chats, Workplace, settings/menu state, connectors, keys, caches). " +
                 "Axiom will now exit — open it again for a fresh start.",
                 "Reset complete",
@@ -2324,6 +2318,7 @@ namespace Malx_AI
             SetRandomEmptyChatGreeting();
             _chatContent[_currentChatId] = "";
             _chatNames[_currentChatId] = chatName;
+            RefreshTitleBarChatTitle();
 
             // Start each new chat with a fresh branch lineage to avoid cross-topic KV bleed.
             _branches.Clear();
@@ -2448,10 +2443,17 @@ namespace Malx_AI
 
         private async Task DeleteWorkplaceAsync(int deleteId)
         {
-            if (deleteId < 0 || _workplaceChats.Count <= 1 || !_workplaceChats.ContainsKey(deleteId))
+            if (deleteId < 0 || !_workplaceChats.ContainsKey(deleteId))
                 return;
 
+            if (WorkplaceViewControl.IsAgentRunActive && deleteId == _currentWorkplaceChatId)
+            {
+                ShowTransientStatus("Stop the running task before deleting this session.");
+                return;
+            }
+
             bool deletingCurrent = deleteId == _currentWorkplaceChatId;
+            string deletedName = _workplaceChatNames.TryGetValue(deleteId, out string? oldName) ? oldName : "Session";
             _workplaceChats.Remove(deleteId);
             _workplaceChatNames.Remove(deleteId);
             _workplaceProjectFolders.Remove(deleteId);
@@ -2461,6 +2463,16 @@ namespace Malx_AI
             {
                 RebuildWorkplaceHistoryUi();
                 await QueueCoordinatedChatPersistenceAsync(false, false, true, false);
+                ShowTransientStatus($"Deleted {deletedName}");
+                return;
+            }
+
+            // Deleting the last session leaves a fresh, empty one, the way a new install starts.
+            if (_workplaceChats.Count == 0)
+            {
+                _currentWorkplaceChatId = -1;
+                await CreateWorkplaceInProjectAsync(null);
+                ShowTransientStatus($"Deleted {deletedName}");
                 return;
             }
 
@@ -2478,6 +2490,7 @@ namespace Malx_AI
 
             // Await the save so the deletion is guaranteed to be persisted immediately.
             await QueueCoordinatedChatPersistenceAsync(false, false, true, false);
+            ShowTransientStatus($"Deleted {deletedName}");
         }
 
         private void AddWorkplaceToHistory(string name, int workplaceId)
@@ -2647,6 +2660,7 @@ namespace Malx_AI
             _documentRetriever.ClearChunks();
             ResetNormalProjectCanvas();
             _chatNames[chatId] = chatName;
+            RefreshTitleBarChatTitle();
 
             ChatSession? persisted = null;
             if (_jsonPersistence != null)
@@ -2713,7 +2727,7 @@ namespace Malx_AI
             }
 
             UpdateTokenUsageIndicator();
-            ScrollChatToEnd();
+            ScrollChatToEnd(resume: true);
             UpdateNormalChatChrome();
         }
 
@@ -2729,6 +2743,26 @@ namespace Malx_AI
                 title = title[..34].TrimEnd() + "...";
 
             return string.IsNullOrWhiteSpace(title) ? "New chat" : title;
+        }
+
+        /// <summary>The title bar names the open chat; the window title stays "Axiom - Chat" for the taskbar.</summary>
+        private void RefreshTitleBarChatTitle()
+        {
+            if (FindName("TitleBarChatTitle") is not TextBlock label)
+                return;
+            if (PersonaMemoryView.IsVisible)
+            {
+                label.Text = "Persona memory";
+                label.ToolTip = null;
+                label.SetResourceReference(TextBlock.ForegroundProperty, "NotebookTextBrush");
+                return;
+            }
+            string name = _currentChatId >= 0 && _chatNames.TryGetValue(_currentChatId, out string? n) ? n : string.Empty;
+            bool placeholder = string.IsNullOrWhiteSpace(name) || System.Text.RegularExpressions.Regex.IsMatch(name, @"^Chat\d+$")
+                || string.Equals(name, "New chat", StringComparison.OrdinalIgnoreCase);
+            label.Text = placeholder ? "New chat" : name;
+            label.ToolTip = placeholder ? null : name;
+            label.SetResourceReference(TextBlock.ForegroundProperty, placeholder ? "MutedTextBrush" : "NotebookTextBrush");
         }
 
         private void UpdateCurrentChatTitle(string userMessage)
@@ -2749,6 +2783,7 @@ namespace Malx_AI
 
             string title = BuildAutomaticChatTitle(userMessage);
             _chatNames[_currentChatId] = title;
+            RefreshTitleBarChatTitle();
 
             Button? chatButton = ChatHistoryStack.Children
                 .OfType<Button>()
@@ -2779,6 +2814,7 @@ namespace Malx_AI
 
             string newName = dialog.ChatName;
             _chatNames[chatId] = newName;
+            RefreshTitleBarChatTitle();
             if (_jsonPersistence != null)
                 await Task.Run(() => _jsonPersistence.UpdateChatMetadata(chatId, name: newName));
             if (chatId == _currentChatId)
@@ -2807,6 +2843,7 @@ namespace Malx_AI
 
         private void RebuildNormalChatHistoryUi()
         {
+            Dispatcher.BeginInvoke(new Action(RefreshTitleBarChatTitle), System.Windows.Threading.DispatcherPriority.Background);
             List<ChatIndexEntry> index = _jsonPersistence?.GetChatIndex() ?? [];
             if (_currentChatId >= 0 && !index.Any(item => item.Id == _currentChatId))
             {
@@ -3174,7 +3211,7 @@ namespace Malx_AI
                 : (int)Math.Max(512, CtxSlider?.Value ?? 2048);
             double pct = context <= 0 ? 0 : Math.Clamp(used * 100d / context, 0, 100);
             TokenUsageProgressBar.Value = pct;
-            TokenUsageLabel.Text = $"{used:N0} / {context:N0} tok ({pct:F0}%)";
+            TokenUsageLabel.Text = $"{pct:F0}% context";
             TokenUsagePanel.ToolTip = _cloudModeActive
                 ? hasProviderBaseline
                     ? $"{used:N0} of {context:N0} cloud context tokens used, based on the provider's last exact count plus any newer local estimate."
@@ -3183,21 +3220,21 @@ namespace Malx_AI
 
             if (pct >= 90)
             {
-                TokenUsageProgressBar.Foreground = AppBrushCache.Get(Color.FromRgb(201, 106, 91));
+                TokenUsageProgressBar.Foreground = AppTheme.Brush(p => p.Danger);
                 TokenUsageProgressBar.ToolTip = "Warning: model may begin losing earlier context.";
-                TokenUsageLabel.Foreground = AppBrushCache.Get(Color.FromRgb(201, 106, 91));
+                TokenUsageLabel.Foreground = AppTheme.Brush(p => p.Danger);
             }
             else if (pct >= 75)
             {
-                TokenUsageProgressBar.Foreground = AppBrushCache.Get(Color.FromRgb(184, 146, 74));
+                TokenUsageProgressBar.Foreground = AppTheme.Brush(p => p.Accent);
                 TokenUsageProgressBar.ToolTip = "High context usage.";
-                TokenUsageLabel.Foreground = AppBrushCache.Get(Color.FromRgb(184, 146, 74));
+                TokenUsageLabel.Foreground = AppTheme.Brush(p => p.Accent);
             }
             else
             {
-                TokenUsageProgressBar.Foreground = AppBrushCache.Get(Color.FromRgb(95, 175, 125));
+                TokenUsageProgressBar.Foreground = AppTheme.Brush(p => p.Success);
                 TokenUsageProgressBar.ToolTip = null;
-                TokenUsageLabel.Foreground = AppBrushCache.Get(Color.FromRgb(138, 130, 121));
+                TokenUsageLabel.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush");
             }
 
             if (_cloudModeActive)
@@ -3216,29 +3253,33 @@ namespace Malx_AI
             // Update compaction health display
             if (_compactionEngine.IsEnabled)
             {
-                CompactionHealthGrid.Visibility = Visibility.Visible;
                 var (_, effectiveLimit, thresholdPoint, healthLabel) = _compactionEngine.ComputeContextHealth(used, context, _modelName);
                 double usagePctOfEffective = effectiveLimit <= 0 ? 0 : Math.Clamp(used * 100.0 / effectiveLimit, 0, 100);
+                // A second meter reading "Healthy - 1%" on every chat was noise. It appears once
+                // compaction is getting close, which is when it tells you something.
+                CompactionHealthGrid.Visibility = _compactionEngine.CompactionPending || usagePctOfEffective >= 50
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
                 double thresholdPct = effectiveLimit <= 0 ? 80 : Math.Clamp(thresholdPoint * 100.0 / effectiveLimit, 0, 100);
                 CompactionThresholdBar.Value = usagePctOfEffective;
 
                 if (_compactionEngine.CompactionPending)
                 {
-                    CompactionThresholdBar.Foreground = AppBrushCache.Get(Color.FromRgb(201, 106, 91));
+                    CompactionThresholdBar.Foreground = AppTheme.Brush(p => p.Danger);
                     CompactionHealthLabel.Text = $"Pending - {usagePctOfEffective:F0}%";
-                    CompactionHealthLabel.Foreground = AppBrushCache.Get(Color.FromRgb(201, 106, 91));
+                    CompactionHealthLabel.Foreground = AppTheme.Brush(p => p.Danger);
                 }
                 else if (usagePctOfEffective >= 60)
                 {
-                    CompactionThresholdBar.Foreground = AppBrushCache.Get(Color.FromRgb(184, 146, 74));
+                    CompactionThresholdBar.Foreground = AppTheme.Brush(p => p.Accent);
                     CompactionHealthLabel.Text = $"{healthLabel} - {usagePctOfEffective:F0}%";
-                    CompactionHealthLabel.Foreground = AppBrushCache.Get(Color.FromRgb(184, 146, 74));
+                    CompactionHealthLabel.Foreground = AppTheme.Brush(p => p.Accent);
                 }
                 else
                 {
-                    CompactionThresholdBar.Foreground = AppBrushCache.Get(Color.FromRgb(95, 175, 125));
+                    CompactionThresholdBar.Foreground = AppTheme.Brush(p => p.Success);
                     CompactionHealthLabel.Text = $"{healthLabel} - {usagePctOfEffective:F0}%";
-                    CompactionHealthLabel.Foreground = AppBrushCache.Get(Color.FromRgb(138, 130, 121));
+                    CompactionHealthLabel.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush");
                 }
 
                 CompactionHealthGrid.ToolTip = $"Using {used:N0} of {effectiveLimit:N0} effective tokens. Compaction triggers at {thresholdPct:F0}%.";
@@ -3581,8 +3622,10 @@ namespace Malx_AI
                     Role = card.Role,
                     Content = card.Content,
                     Timestamp = card.Timestamp,
-                    ModelLabel = card.ModelLabel
+                    ModelLabel = card.ModelLabel,
+                    CheckpointRoot = card.CheckpointRoot
                 }).ToList(),
+                Goal = snapshot.Goal,
                 SystemNotifications = (snapshot.SystemNotifications ?? []).Select(notification => new WorkplaceChatMessageDto
                 {
                     Role = notification.Role,
@@ -4340,7 +4383,7 @@ namespace Malx_AI
                 });
             }
 
-            ScrollChatToEnd();
+            ScrollChatToEnd(resume: string.Equals(role, "user", StringComparison.OrdinalIgnoreCase));
             UpdateTokenUsageIndicator();
             UpdateNormalChatChrome();
             if (!_isProcessing)
@@ -4350,10 +4393,17 @@ namespace Malx_AI
             }
         }
 
-        private void ScrollChatToEnd()
+        /// <summary>
+        /// Keeps the newest text in view while the reader is at the bottom. <paramref name="resume"/>
+        /// (a message sent, a chat opened) jumps to the end and follows again even if they had scrolled up.
+        /// </summary>
+        private void ScrollChatToEnd(bool resume = false)
         {
             if (ChatDisplay == null || _chatMessages.Count == 0)
                 return;
+
+            if (resume)
+                _chatFollowResumePending = true;
 
             if (_chatScrollPending)
                 return;
@@ -4364,7 +4414,15 @@ namespace Malx_AI
                 try
                 {
                     EnsureChatDisplayScrollViewer();
-                    _chatDisplayScrollViewer?.ScrollToBottom();
+                    if (_chatFollowResumePending)
+                    {
+                        _chatFollowResumePending = false;
+                        _chatScrollFollower?.Resume();
+                    }
+                    else
+                    {
+                        _chatScrollFollower?.FollowIfFollowing();
+                    }
                 }
                 finally
                 {
@@ -4379,6 +4437,7 @@ namespace Malx_AI
             if (_chatDisplayScrollViewer == null)
                 return;
 
+            _chatScrollFollower?.NoteWheel(e.Delta);
             double nextOffset = _chatDisplayScrollViewer.VerticalOffset - e.Delta;
             nextOffset = Math.Max(0, Math.Min(nextOffset, _chatDisplayScrollViewer.ScrollableHeight));
             _chatDisplayScrollViewer.ScrollToVerticalOffset(nextOffset);
@@ -4391,6 +4450,8 @@ namespace Malx_AI
                 return;
 
             _chatDisplayScrollViewer = FindDescendant<ScrollViewer>(ChatDisplay);
+            if (_chatDisplayScrollViewer != null)
+                _chatScrollFollower = new ChatScrollFollower(_chatDisplayScrollViewer);
         }
 
         private static T? FindDescendant<T>(DependencyObject? root) where T : DependencyObject
@@ -4437,6 +4498,7 @@ namespace Malx_AI
                 {
                     _modelName = string.IsNullOrWhiteSpace(snapshot.ModelName) ? _modelName : snapshot.ModelName;
                     _currentChatId = snapshot.CurrentChatId;
+                    RefreshTitleBarChatTitle();
                     _chatMessages.Clear();
                     _chatDocuments.Clear();
                     foreach (var msg in snapshot.Messages)
@@ -4471,7 +4533,7 @@ namespace Malx_AI
                     RebuildChatDocumentIndex();
                     RefreshAttachmentTray();
                     UpdateHeaderDisplay();
-                    ScrollChatToEnd();
+                    ScrollChatToEnd(resume: true);
                     UpdateTokenUsageIndicator();
                 });
             }
