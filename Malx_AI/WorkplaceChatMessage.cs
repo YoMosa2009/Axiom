@@ -189,6 +189,19 @@ namespace Malx_AI
         /// <summary>The turn whose reasoning streamed live has ended.</summary>
         public void CloseThinkingTurn() => _thinkingTurnClosed = true;
 
+        /// <summary>
+        /// Empties the live thinking block: an agent step's thinking has moved into its step
+        /// list as a "Thinking process" row.
+        /// </summary>
+        public void ClearLiveThinking()
+        {
+            _thinkingTurnClosed = false;
+            _thinkingStartedUtc = null;
+            _isThinkingWorking = false;
+            ThinkingContent = string.Empty;
+            OnPropertyChanged(nameof(IsThinkingWorking));
+        }
+
         /// <summary>Tool steps a Council or Single Model role took while this card was live.</summary>
         public List<string> ActivitySteps { get; } = new();
 
@@ -292,6 +305,7 @@ namespace Malx_AI
                 OnPropertyChanged(nameof(HasExecutionSteps));
                 OnPropertyChanged(nameof(ExecutionStepsLabel));
                 OnPropertyChanged(nameof(ExecutionStepsDocument));
+                OnPropertyChanged(nameof(ExecutionStepsView));
             }
         }
 
@@ -308,7 +322,20 @@ namespace Malx_AI
         private WorkplaceExecutionSummary ExecutionSummary => _executionSummary ??=
             WorkplaceExecutionSummary.Parse(Content, !string.Equals(Role, "user", StringComparison.OrdinalIgnoreCase));
         public bool HasExecutionSteps => ExecutionSummary.Count > 0;
-        public string ExecutionStepsLabel => AgentCardMarkup.WorkedForLabel(ExecutionSummary.Count);
+        public string ExecutionStepsLabel => AgentActivityRows.Summary(ExecutionStepLines);
+
+        private IReadOnlyList<string> ExecutionStepLines => ExecutionSummary.Steps.Split('\n')
+            .Select(line => line.TrimStart().StartsWith("- ", StringComparison.Ordinal) ? line.TrimStart()[2..] : line)
+            .Where(line => !string.IsNullOrWhiteSpace(line))
+            .ToList();
+
+        /// <summary>
+        /// A finished run's steps: the summary line, closed, opening to a row per step. A new
+        /// control per read, for the same reason as the documents below.
+        /// </summary>
+        public System.Windows.UIElement? ExecutionStepsView => ExecutionSummary.Count == 0
+            ? null
+            : new AgentActivityView(ExecutionStepLines, "done-" + AgentActivityView.StableHash(ExecutionSummary.Steps), openByDefault: false);
         public FlowDocument ExecutionStepsDocument => WorkplaceMarkdownDocumentFactory.Create(
             // The steps in the expander read as muted one-liners, like the live card.
             AgentCardMarkup.Activity(ExecutionSummary.Steps.Split('\n')

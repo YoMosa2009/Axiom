@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Windows;
@@ -98,45 +99,23 @@ namespace Malx_AI
         /// tick/cross coloured and "+N -M" counts tinted. Written by the run card as an
         /// "axiom-activity" block (AgentCardMarkup).
         /// </summary>
-        private static Section RenderActivity(FencedCodeBlock block)
+        private static WpfBlock RenderActivity(FencedCodeBlock block)
         {
-            var section = new Section { Margin = new Thickness(0, 2, 0, 6) };
-            foreach (string raw in block.Lines.ToString().Replace("\r\n", "\n").Split('\n'))
+            List<string> lines = block.Lines.ToString().Replace("\r\n", "\n").Split('\n')
+                .Select(l => l.TrimEnd()).Where(l => l.Length > 0).ToList();
+            // The card names its list (AgentCardMarkup.Activity) so open/closed survives the
+            // rebuild every update causes; an unnamed (older) list is known by its contents.
+            // After the name comes the summary of the whole run, which may include folded rows.
+            string arguments = (block.Arguments ?? string.Empty).Trim();
+            int space = arguments.IndexOf(' ');
+            string key = arguments.Length == 0
+                ? AgentActivityView.StableHash(string.Join("\n", lines))
+                : space < 0 ? arguments : arguments[..space];
+            string? summary = space < 0 ? null : arguments[(space + 1)..].Trim();
+            return new BlockUIContainer(new AgentActivityView(lines, key, openByDefault: true, summary))
             {
-                string line = raw.TrimEnd();
-                if (line.Length == 0)
-                    continue;
-                var paragraph = new Paragraph
-                {
-                    Margin = new Thickness(0, 0, 0, 1),
-                    FontSize = 12.5,
-                    LineHeight = 19,
-                    Foreground = MutedBrush
-                };
-                char glyph = line[0];
-                if (glyph is '✓' or '✗' or '⊘' or '⋯')
-                {
-                    paragraph.Inlines.Add(new Run(glyph + " ")
-                    {
-                        Foreground = glyph switch { '✓' => OkBrush, '✗' => FailBrush, _ => MutedBrush }
-                    });
-                    line = line[1..].TrimStart();
-                }
-                var counts = System.Text.RegularExpressions.Regex.Match(line, @"\s(\+\d+)\s(-\d+)(?=\s|$)");
-                if (counts.Success)
-                {
-                    paragraph.Inlines.Add(new Run(line[..counts.Index] + " "));
-                    paragraph.Inlines.Add(new Run(counts.Groups[1].Value + " ") { Foreground = OkBrush });
-                    paragraph.Inlines.Add(new Run(counts.Groups[2].Value) { Foreground = FailBrush });
-                    paragraph.Inlines.Add(new Run(line[(counts.Index + counts.Length)..]));
-                }
-                else
-                {
-                    paragraph.Inlines.Add(new Run(line));
-                }
-                section.Blocks.Add(paragraph);
-            }
-            return section;
+                Margin = new Thickness(0, 2, 0, 6)
+            };
         }
 
         /// <summary>The agent's plan as its own compact checklist box ("axiom-plan" block).</summary>

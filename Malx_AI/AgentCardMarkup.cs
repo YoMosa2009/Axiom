@@ -22,14 +22,18 @@ internal static class AgentCardMarkup
     public const string ActivityFence = "axiom-activity";
     public const string PlanFence = "axiom-plan";
 
-    /// <summary>The steps as one muted activity block. Empty when there are none.</summary>
-    public static string Activity(IEnumerable<string> lines)
+    /// <summary>
+    /// The steps as one activity block. Empty when there are none. <paramref name="id"/> names
+    /// the list, so whether it is open survives the card being redrawn.
+    /// </summary>
+    public static string Activity(IEnumerable<string> lines, string? id = null)
     {
         List<string> rows = (lines ?? [])
             .Select(l => (l ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Replace("```", "'''").Trim())
             .Where(l => l.Length > 0)
             .ToList();
-        return rows.Count == 0 ? string.Empty : "```" + ActivityFence + "\n" + string.Join("\n", rows) + "\n```";
+        string name = string.IsNullOrWhiteSpace(id) ? string.Empty : " " + id.Trim();
+        return rows.Count == 0 ? string.Empty : "```" + ActivityFence + name + "\n" + string.Join("\n", rows) + "\n```";
     }
 
     /// <summary>The plan as a compact checklist block. Empty for an empty plan.</summary>

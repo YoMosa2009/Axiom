@@ -292,12 +292,37 @@ namespace Malx_AI
             if (string.IsNullOrWhiteSpace(_agentActivityDetail)
                 && string.Equals(_agentActivityLabel, AgentThinkingLabel, StringComparison.Ordinal))
             {
-                main = DescribeModelWait(seconds) ?? main;
+                // Waiting is measured from the model's last output, not from the start of the step:
+                // a model that is visibly thinking is not "waiting for the server".
+                main = DescribeModelWait(AgentQuietSeconds()) ?? main;
             }
 
             string text = $"{main}  {seconds}s ›";
             AgentActivityText.Text = text;
             SetActiveRunCardStatus(text);
+
+            // The model's latest complete thought while its reply streams (checked on this tick).
+            if (_liveNarration.TryTake(DateTime.UtcNow) is { } live && _activeAgentRunCard is { } run)
+                ShowAgentNarration(run, live);
+        }
+
+        // The reply streaming now, for the live "doing now" line, and when output last arrived.
+        private readonly LiveNarration _liveNarration = new();
+        private long _agentLastOutputTicks;
+
+        /// <summary>Reasoning or text arrived from the model: the line follows it, and no "waiting" message shows.</summary>
+        private void NoteAgentOutput(string? delta)
+        {
+            Interlocked.Exchange(ref _agentLastOutputTicks, DateTime.UtcNow.Ticks);
+            _liveNarration.Append(delta);
+        }
+
+        /// <summary>Seconds since the model last sent anything in the current activity.</summary>
+        private int AgentQuietSeconds()
+        {
+            long ticks = Interlocked.Read(ref _agentLastOutputTicks);
+            DateTime since = ticks > _agentActivityStartedUtc.Ticks ? new DateTime(ticks, DateTimeKind.Utc) : _agentActivityStartedUtc;
+            return (int)Math.Max(0, (DateTime.UtcNow - since).TotalSeconds);
         }
 
         private const string AgentThinkingLabel = "Thinking";
@@ -363,6 +388,14 @@ namespace Malx_AI
             public required string Title { get; init; }
             public List<string> StepLines { get; } = new();
 
+            /// <summary>Names this card's step list, so whether it is open survives every redraw.</summary>
+            public string ActivityId { get; private set; } = NewActivityId();
+
+            private static string NewActivityId() => "run-" + Guid.NewGuid().ToString("N")[..12];
+
+            /// <summary>Steps that were actions (not thinking rows).</summary>
+            public int ActionCount => StepLines.Count(l => !l.StartsWith(AgentActivityRows.ThoughtMark, StringComparison.Ordinal));
+
             /// <summary>What is happening right now, shown in italics under the steps.</summary>
             public string? Status { get; set; }
 
@@ -384,7 +417,7 @@ namespace Malx_AI
                 if (Plan is { IsEmpty: false })
                     builder.Append(RenderPlan(Plan)).Append("\n\n");
                 if (StepLines.Count > 0)
-                    builder.Append(AgentCardMarkup.Activity(AgentCardLabels.CompactLiveSteps(StepLines)));
+                    builder.Append(ActivityBlock());
                 // The model's own "doing now" sentence sits under the compacted steps, where the
                 // eye lands while the run is working.
                 if (!string.IsNullOrWhiteSpace(Narration))
@@ -410,7 +443,16 @@ namespace Malx_AI
             public string RenderFrozen()
                 => StepLines.Count == 0
                     ? string.Empty
-                    : AgentCardMarkup.Activity(AgentCardLabels.CompactLiveSteps(StepLines));
+                    : ActivityBlock();
+
+            /// <summary>
+            /// The latest steps (thinking rows count as steps, so twice the usual number), with
+            /// the summary of the whole run so far, not only of the rows shown.
+            /// </summary>
+            private string ActivityBlock()
+                => AgentCardMarkup.Activity(
+                    AgentCardLabels.CompactLiveSteps(StepLines, AgentCardLabels.LiveVisibleSteps * 2),
+                    ActivityId + " " + AgentActivityRows.Summary(StepLines));
 
             /// <summary>
             /// Ends the current card with <paramref name="tail"/> under its steps and starts a
@@ -424,6 +466,7 @@ namespace Malx_AI
                 Card.Content = frozen;
                 Card.ViewedImagePaths = Array.Empty<string>();
                 Card = new WorkplaceChatMessage { Role = "agent", ModelLabel = Card.ModelLabel };
+                ActivityId = NewActivityId();
                 StepLines.Clear();
                 Narration = null;
                 Status = newStatus;
@@ -676,9 +719,9 @@ namespace Malx_AI
             {
                 string trimmed = (finalMessage ?? string.Empty).Trim();
                 if ((trimmed.Length == 0 || string.Equals(trimmed, "Done.", StringComparison.OrdinalIgnoreCase))
-                    && run.StepLines.Count > 0)
+                    && run.ActionCount > 0)
                 {
-                    trimmed = $"The run ended after **{run.StepLines.Count}** action(s). Open activity to review the tool results.";
+                    trimmed = $"The run ended after **{run.ActionCount}** action(s). Open activity to review the tool results.";
                 }
                 else if (trimmed.StartsWith("I reached the ", StringComparison.Ordinal)
                     && !trimmed.Contains("### What was done this turn", StringComparison.Ordinal)
@@ -1154,20 +1197,35 @@ namespace Malx_AI
             if (session.Plan.HasOpenItems)
                 ShowAgentPlan(runCard, session.Plan, userQuery);
             session.PlanChanged = plan => ShowAgentPlan(runCard, plan, userQuery);
-            session.Narrated = narration => ShowAgentNarration(runCard, narration);
+            session.Narrated = narration =>
+            {
+                _liveNarration.Reset();
+                ShowAgentNarration(runCard, narration);
+            };
             session.Said = said => ShowAgentSaid(runCard, said);
             // A thinking model's reasoning goes into a collapsed "Thought for …" block on the card.
             // When it streamed live (OnReasoning), the card already has it and the turn is closed.
-            session.Reasoned = reasoning => Dispatcher.BeginInvoke(() =>
+            // A step's thinking becomes a "Thinking process" row in the step list, between the
+            // steps it led to (the owner's reference). The thinking block above the card shows
+            // only the thinking streaming now, so nothing is shown twice.
+            session.Reasoned = reasoning =>
             {
-                FlushLiveReasoning();
-                WorkplaceChatMessage card = (_activeAgentRunCard ?? runCard).Card;
-                if (_liveReasoningThisTurn)
-                    card.CloseThinkingTurn();
-                else
-                    card.AppendThinking(reasoning);
-                _liveReasoningThisTurn = false;
-            });
+                _liveNarration.Reset();
+                Dispatcher.BeginInvoke(() =>
+                {
+                    FlushLiveReasoning();
+                    _liveReasoningThisTurn = false;
+                    AgentRunCard live = _activeAgentRunCard ?? runCard;
+                    live.Card.ClearLiveThinking();
+                    string row = AgentActivityRows.ThoughtLine(reasoning);
+                    if (row.Length == 0)
+                        return;
+                    live.StepLines.Add(row);
+                    if (string.Equals(live.Status, StartingStatus, StringComparison.Ordinal))
+                        live.Status = null;
+                    live.Card.Content = live.Render();
+                });
+            };
             session.MessagesDelivered = count => ShowAgentNarration(runCard, count == 1
                 ? "Read your message; adjusting the work to it while keeping the original task."
                 : $"Read your {count} messages; adjusting the work to them while keeping the original task.");
@@ -1394,7 +1452,11 @@ namespace Malx_AI
                     ReportAgentActivityDetail(DescribeToolCallProgress(toolName, chars));
                 cloudModel.OnWaiting = message => ReportAgentActivityDetail(message);
                 cloudModel.OnReasoning = QueueLiveReasoning;
-                cloudModel.OnText = _ => NoteAgentModelResponding();
+                cloudModel.OnText = chunk =>
+                {
+                    NoteAgentModelResponding();
+                    NoteAgentOutput(chunk);
+                };
                 cloudModel.OnTokenUsageRecorded = (promptTokens, completionTokens) =>
                 {
                     _lastRolePromptTokenEstimates[CouncilRole.Builder] = promptTokens;
@@ -1596,6 +1658,7 @@ namespace Malx_AI
 
         private void QueueLiveReasoning(string delta)
         {
+            NoteAgentOutput(delta);
             lock (_liveReasoning)
                 _liveReasoning.Append(delta);
             _liveReasoningThisTurn = true;

@@ -102,6 +102,14 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
 - **A long file write is no longer thrown away.** A model writing a whole app in one go could hit its output limit
   and lose all of it. Now the complete lines are kept and the model is told the file is incomplete and to continue
   it in parts. Only new files and appends, never edits.
+- **Workplace's "what it's doing now" line keeps up.** It used to change once per step, after the model had
+  finished the whole step, so a step the model thought about for minutes showed the same line the whole time. It
+  now follows the model's thinking as it arrives (a whole sentence at a time, at most every few seconds). The
+  status no longer says it is waiting for the server while the model is visibly thinking.
+- **A clearer list of what the model did.** The column of green check marks is now one line that sums up the
+  run ("Thought 2 times, Edited 1 file, Ran 3 commands") and opens to a row per step, each with an icon for its
+  kind (thinking, command, file read, edit, search, web). Thinking rows open to that step's thinking, and the
+  list can be opened and closed while the model works and after it finishes.
 - **No more task-tracker files in your folders.** Workplace kept its task notes (AXIOM_TASK_TRACKER.md and a .bak
   copy) in the folder it was working in, which could be the root of a drive. They now live in Axiom's own data
   folder, and old ones are moved there the next time a session opens that folder.

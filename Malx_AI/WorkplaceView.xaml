@@ -1341,67 +1341,11 @@
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
-                                    <Expander x:Name="WorkplaceExecutionSteps" IsExpanded="False" Margin="0,12,0,0"
-                                              Visibility="{Binding HasExecutionSteps, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                              Foreground="{DynamicResource DarkSecondaryBrush}" AutomationProperties.Name="Run activity details">
-                                        <Expander.Template>
-                                            <ControlTemplate TargetType="Expander">
-                                                <StackPanel>
-                                                    <ToggleButton IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
-                                                                  Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Left" Cursor="Hand"
-                                                                  ToolTip="Expand or collapse run activity"
-                                                                  FocusVisualStyle="{StaticResource AxiomFocusVisual}">
-                                                        <ToggleButton.Template>
-                                                            <ControlTemplate TargetType="ToggleButton">
-                                                                <Border x:Name="ActivityHeaderShell" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="9" Padding="2,2,10,2">
-                                                                    <StackPanel Orientation="Horizontal">
-                                                                        <Border x:Name="ActivityBadge" Width="24" Height="24" CornerRadius="7" Margin="0,0,9,0"
-                                                                                Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1">
-                                                                            <Path Data="M0,0 L4,4 L0,8" Width="4" Height="8" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                                                  Stroke="{DynamicResource PrimaryAccentBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                                                                  RenderTransformOrigin="0.5,0.5">
-                                                                                <Path.RenderTransform><RotateTransform x:Name="ActivityChevronRotation"/></Path.RenderTransform>
-                                                                            </Path>
-                                                                        </Border>
-                                                                        <ContentPresenter Content="{Binding Header, RelativeSource={RelativeSource AncestorType=Expander}}" VerticalAlignment="Center"/>
-                                                                    </StackPanel>
-                                                                </Border>
-                                                                <ControlTemplate.Triggers>
-                                                                    <Trigger Property="IsChecked" Value="True">
-                                                                        <Setter TargetName="ActivityBadge" Property="BorderBrush" Value="{DynamicResource PrimaryAccentBrush}"/>
-                                                                        <Trigger.EnterActions><BeginStoryboard><Storyboard>
-                                                                            <DoubleAnimation Storyboard.TargetName="ActivityChevronRotation" Storyboard.TargetProperty="Angle" To="90" Duration="0:0:0.16"/>
-                                                                        </Storyboard></BeginStoryboard></Trigger.EnterActions>
-                                                                        <Trigger.ExitActions><BeginStoryboard><Storyboard>
-                                                                            <DoubleAnimation Storyboard.TargetName="ActivityChevronRotation" Storyboard.TargetProperty="Angle" To="0" Duration="0:0:0.16"/>
-                                                                        </Storyboard></BeginStoryboard></Trigger.ExitActions>
-                                                                    </Trigger>
-                                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                                        <Setter TargetName="ActivityHeaderShell" Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
-                                                                        <Setter TargetName="ActivityHeaderShell" Property="BorderBrush" Value="{DynamicResource NotebookBorderBrush}"/>
-                                                                    </Trigger>
-                                                                    <Trigger Property="IsPressed" Value="True"><Setter TargetName="ActivityHeaderShell" Property="Opacity" Value="0.8"/></Trigger>
-                                                                </ControlTemplate.Triggers>
-                                                            </ControlTemplate>
-                                                        </ToggleButton.Template>
-                                                    </ToggleButton>
-                                                    <ContentPresenter x:Name="ActivityContent" ContentSource="Content" Visibility="Collapsed"/>
-                                                </StackPanel>
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsExpanded" Value="True"><Setter TargetName="ActivityContent" Property="Visibility" Value="Visible"/></Trigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </Expander.Template>
-                                        <Expander.Header>
-                                            <TextBlock Text="{Binding ExecutionStepsLabel}" FontFamily="{DynamicResource AppUiFont}" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource DarkSecondaryBrush}"/>
-                                        </Expander.Header>
-                                        <Border Margin="0,8,0,0" Padding="10" CornerRadius="8" Background="{DynamicResource NotebookBackgroundBrush}"
-                                                BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
-                                            <FlowDocumentScrollViewer Document="{Binding ExecutionStepsDocument}" MaxHeight="260" Background="Transparent" BorderThickness="0" Padding="0"
-                                                                      FontFamily="{DynamicResource AppUiFont}" Foreground="{DynamicResource NotebookTextBrush}"
-                                                                      IsToolBarVisible="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"/>
-                                        </Border>
-                                    </Expander>
+                                    <!-- A finished run's steps (AgentActivityView): a summary line that opens to a row per step. -->
+                                    <ContentControl x:Name="WorkplaceExecutionSteps" Margin="0,12,0,0" Content="{Binding ExecutionStepsView}"
+                                                    Focusable="False" IsTabStop="False"
+                                                    Visibility="{Binding HasExecutionSteps, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                    AutomationProperties.Name="Run activity details"/>
                                     <local:WorkplaceChangeSummary x:Name="CompletedChangesSummary" Margin="0,16,0,0"
                                         Visibility="{Binding HasFileChanges, Converter={StaticResource BooleanToVisibilityConverter}}"
                                         ReviewRequested="CompletedChanges_Review" UndoRequested="CompletedChanges_Undo" FileReviewRequested="CompletedChanges_ReviewFile"/>
