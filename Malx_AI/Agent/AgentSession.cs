@@ -1140,6 +1140,8 @@ namespace Malx_AI.Agent
                     }
 
                     string observation = result.ToObservation(policy.ObservationChars);
+                    if (reply.ObservationNote is { Length: > 0 } observationNote)
+                        observation = observationNote + "\n" + observation;
                     if (result.Succeeded)
                     {
                         string? churnNote = null;

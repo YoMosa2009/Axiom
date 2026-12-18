@@ -14,12 +14,13 @@ namespace Malx_AI.Tests
             Directory.CreateDirectory(projDir);
             try
             {
-                string scopedPath = WorkplaceTaskTrackerFileService.ResolveTrackerPath(projDir, 42);
-                Assert.StartsWith(projDir, scopedPath, StringComparison.OrdinalIgnoreCase);
-                Assert.EndsWith("AXIOM_TASK_TRACKER.md", scopedPath, StringComparison.OrdinalIgnoreCase);
+                string profile = Path.Combine(projDir, "profile");
+                string scopedPath = WorkplaceTaskTrackerFileService.ResolveTrackerPath(projDir, "42", profile);
+                Assert.StartsWith(profile, scopedPath, StringComparison.OrdinalIgnoreCase);
+                Assert.EndsWith("_tracker.md", scopedPath, StringComparison.OrdinalIgnoreCase);
 
-                string fallbackPath = WorkplaceTaskTrackerFileService.ResolveTrackerPath(null, 42, fallbackRoot: projDir);
-                Assert.Contains("workplace_42_tracker.md", fallbackPath, StringComparison.OrdinalIgnoreCase);
+                string fallbackPath = WorkplaceTaskTrackerFileService.ResolveTrackerPath(null, "42", profile);
+                Assert.StartsWith(Path.Combine(profile, "WorkplaceTrackers", "workplace_"), fallbackPath, StringComparison.OrdinalIgnoreCase);
             }
             finally
             {
@@ -35,7 +36,7 @@ namespace Malx_AI.Tests
             Directory.CreateDirectory(projDir);
             try
             {
-                string trackerPath = WorkplaceTaskTrackerFileService.ResolveTrackerPath(projDir, 7);
+                string trackerPath = WorkplaceTaskTrackerFileService.ResolveTrackerPath(projDir, "7", Path.Combine(projDir, "profile"));
                 WorkplaceTaskTrackerFileService.InitializeOrUpdateTracker(
                     trackerPath,
                     sessionTitle: "Fix auth redirect",

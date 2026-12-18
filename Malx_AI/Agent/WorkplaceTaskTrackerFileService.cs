@@ -8,7 +8,7 @@ namespace Malx_AI.Agent
 {
     /// <summary>
     /// Creates, updates, and reads each Workplace session's persistent personal <c>.md</c>
-    /// tracker file stored inside the user's chosen project directory (or profile fallback),
+    /// tracker file, kept in Axiom's profile folder (never in the user's folders),
     /// ensuring all models across all parameter sizes retain task state, modified files, and
     /// progress even after context compaction.
     /// </summary>
@@ -16,48 +16,63 @@ namespace Malx_AI.Agent
     {
         public const string DefaultProjectTrackerFileName = "AXIOM_TASK_TRACKER.md";
 
-        public static string ResolveTrackerPath(string? projectFolder, int workplaceSessionId, string? fallbackRoot = null)
+        /// <summary>
+        /// Where a session's tracker lives: always in Axiom's own profile folder, never in the user's
+        /// folders. It used to be written into the working folder, so a session working on "This
+        /// computer" or a drive put AXIOM_TASK_TRACKER.md and a .bak copy loose in the root of F:\
+        /// (owner, 2026-12-17), and project folders and their git commits picked it up too.
+        /// The name is stable across restarts for the same folder and session.
+        /// </summary>
+        public static string ResolveTrackerPath(string? projectFolder, string sessionKey, string profileRoot)
         {
-            if (!string.IsNullOrWhiteSpace(projectFolder) && Directory.Exists(projectFolder))
-                return Path.Combine(Path.GetFullPath(projectFolder), DefaultProjectTrackerFileName);
-
-            string? envOverride = Environment.GetEnvironmentVariable("AXIOM_DATA_DIR");
-            string baseDir = !string.IsNullOrWhiteSpace(fallbackRoot)
-                ? fallbackRoot
-                : !string.IsNullOrWhiteSpace(envOverride)
-                    ? Path.Combine(envOverride.Trim(), "WorkplaceTrackers")
-                    : Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                        "Axiom-Dev",
-                        "WorkplaceTrackers");
-
-            return Path.Combine(baseDir, $"workplace_{Math.Max(1, workplaceSessionId)}_tracker.md");
+            string folder = string.IsNullOrWhiteSpace(projectFolder) ? string.Empty : SafeFullPath(projectFolder).TrimEnd('\\', '/');
+            string key = (folder + "|" + (sessionKey ?? string.Empty)).ToUpperInvariant();
+            string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..12].ToLowerInvariant();
+            string label = folder.Length == 0 ? "workplace" : Path.GetFileName(folder);
+            label = new string((string.IsNullOrEmpty(label) ? "drive" : label)
+                .Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_').Take(40).ToArray());
+            return Path.Combine(profileRoot, "WorkplaceTrackers", $"{label}_{hash}_tracker.md");
         }
 
         /// <summary>
-        /// Keeps the tracker out of the user's commits when its folder is a git repository, through
-        /// .git/info/exclude, which is local and never committed. A live run (2026-11-27) put the
-        /// tracker and its backup into the project's first commit.
+        /// Moves a tracker an earlier version left in the user's folder into Axiom's profile, and
+        /// removes it and its .bak copy from there. Only Axiom's own files (they start with the
+        /// tracker heading) are touched.
         /// </summary>
-        private static void ExcludeFromGit(string? folder)
+        public static void AdoptLegacyTracker(string? projectFolder, string trackerPath)
         {
-            const string pattern = DefaultProjectTrackerFileName + "*";
+            if (string.IsNullOrWhiteSpace(projectFolder) || string.IsNullOrWhiteSpace(trackerPath))
+                return;
             try
             {
-                if (string.IsNullOrEmpty(folder))
+                string legacy = Path.Combine(SafeFullPath(projectFolder), DefaultProjectTrackerFileName);
+                if (!File.Exists(legacy))
                     return;
-                string info = Path.Combine(folder, ".git", "info");
-                if (!Directory.Exists(info))
+                string text = File.ReadAllText(legacy);
+                if (!text.StartsWith(TrackerHeading, StringComparison.Ordinal))
                     return;
-                string exclude = Path.Combine(info, "exclude");
-                string current = File.Exists(exclude) ? File.ReadAllText(exclude) : string.Empty;
-                if (!current.Split('\n').Any(line => line.Trim() == pattern))
-                    File.AppendAllText(exclude, (current.Length == 0 || current.EndsWith('\n') ? string.Empty : "\n") + pattern + "\n");
+                if (!File.Exists(trackerPath))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(trackerPath)!);
+                    File.WriteAllText(trackerPath, text);
+                }
+                File.Delete(legacy);
+                string backup = legacy + ".bak";
+                if (File.Exists(backup) && File.ReadAllText(backup).StartsWith(TrackerHeading, StringComparison.Ordinal))
+                    File.Delete(backup);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
-                // The tracker still works; it is only visible to git.
+                // Left where it was; the new tracker still works.
             }
+        }
+
+        private const string TrackerHeading = "# Task Tracker:";
+
+        private static string SafeFullPath(string path)
+        {
+            try { return Path.GetFullPath(path); }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return path; }
         }
 
         private const string FailedMark = "[FAILED]";
@@ -108,11 +123,10 @@ namespace Malx_AI.Agent
             string? dir = Path.GetDirectoryName(trackerPath);
             if (!string.IsNullOrEmpty(dir))
                 Directory.CreateDirectory(dir);
-            ExcludeFromGit(dir);
 
             var sb = new StringBuilder();
             string cleanTitle = string.IsNullOrWhiteSpace(sessionTitle) ? "Workplace Session" : sessionTitle.Trim();
-            sb.AppendLine($"# Task Tracker: {cleanTitle}");
+            sb.AppendLine($"{TrackerHeading} {cleanTitle}");
             sb.AppendLine();
             sb.AppendLine($"- **Last Updated:** {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
             if (!string.IsNullOrEmpty(dir))

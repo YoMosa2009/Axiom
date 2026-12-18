@@ -874,7 +874,8 @@ namespace Malx_AI
                     .Where(path => !string.IsNullOrWhiteSpace(path))
                     .Concat(AgentScope.PathsNamedIn(userQuery))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList()
+                    .ToList(),
+                ReadableInternal = new[] { GetOrResolveTrackerFilePath() }
             };
             LocalModelCapabilityProfile? capability = _isCloudModeEnabled
                 ? null
@@ -1375,6 +1376,19 @@ namespace Malx_AI
                     thinkingEnabled: EffortPolicy.RequestsReasoning(userEnabled: false))
                 {
                     Limits = AgentTurnLimits.For(EffortPolicy.Current, selfHosted: _isHybridLocalCouncilSelected),
+                    // A cut-off write_file is only kept when it creates a new file (see CloudAgentModel).
+                    TargetExists = path =>
+                    {
+                        try
+                        {
+                            string root = BuildAgentScope().RootPath;
+                            return File.Exists(Path.IsPathRooted(path) ? path : Path.Combine(root, path));
+                        }
+                        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException)
+                        {
+                            return true;
+                        }
+                    },
                 };
                 cloudModel.OnToolCallProgress = (toolName, chars) =>
                     ReportAgentActivityDetail(DescribeToolCallProgress(toolName, chars));

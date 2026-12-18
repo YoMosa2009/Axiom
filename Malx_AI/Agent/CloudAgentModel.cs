@@ -287,7 +287,7 @@ namespace Malx_AI.Agent
 
         private async Task<AgentModelReply> NextAfterSyncAsync(CancellationToken token)
         {
-            OpenRouterChatResponse? response;
+            OpenRouterChatResponse? response = null;
             // A turn is stopped only when the model goes quiet for Limits.Idle, or runs past
             // Limits.Total. A fixed 3-minute deadline killed healthy turns: at Ultra a Hybrid
             // Local model thinks for minutes and writes whole files at ~30 tok/s.
@@ -316,8 +316,9 @@ namespace Malx_AI.Agent
                     long total = Interlocked.Add(ref reasoningChars, delta.Length);
                     long startedTicks = Interlocked.CompareExchange(ref reasoningStartTicks, DateTime.UtcNow.Ticks, 0);
                     TimeSpan thought = startedTicks == 0 ? TimeSpan.Zero : DateTime.UtcNow - new DateTime(startedTicks, DateTimeKind.Utc);
-                    bool tooMuch = Limits.ThinkingChars > 0 && total > Limits.ThinkingChars;
-                    bool tooLong = Limits.ThinkingTime > TimeSpan.Zero && thought > Limits.ThinkingTime;
+                    (int charBudget, TimeSpan timeBudget) = ThinkingBudget();
+                    bool tooMuch = charBudget > 0 && total > charBudget;
+                    bool tooLong = timeBudget > TimeSpan.Zero && thought > timeBudget;
                     if ((tooMuch || tooLong) && !_composingToolCall && !overthought)
                     {
                         overthought = true;
@@ -383,6 +384,10 @@ namespace Malx_AI.Agent
                 {
                     await BackendLogService.LogEventAsync("ComputerAgent.ModelTurn",
                         $"model:{_modelId} elapsedMs:{timer.ElapsedMilliseconds} deadlineExpired:{deadline.IsCancellationRequested && !token.IsCancellationRequested}"
+                        + $" thinking:{(ThinkingForNextTurnLogged ? "on" : "off")} reasoningChars:{Interlocked.Read(ref reasoningChars)}"
+                        + (_overthoughtThisRun ? " budget:tight" : string.Empty)
+                        + (response?.ToolCalls is { Count: > 0 } calls ? $" toolArgChars:{calls[0].Name}:{calls[0].ArgumentsJson?.Length ?? 0}" : string.Empty)
+                        + (response?.CutOffByLimit == true ? " cut:limit" : string.Empty)
                         + (stopReason != null ? $" reason:{stopReason}" : string.Empty))
                         .ConfigureAwait(false);
                 }
@@ -446,6 +451,8 @@ namespace Malx_AI.Agent
             if (!TryReadArguments(toolCall.ArgumentsJson, out Dictionary<string, string> arguments, out string? error))
             {
                 CloudToolReliability.Record(_modelId, toolCall.Name, CloudToolOutcome.InvalidArguments);
+                if (LooksTruncated(toolCall.ArgumentsJson) && TrySalvageCutOffWrite(toolCall, response.Reasoning) is { } salvaged)
+                    return salvaged;
                 // Almost always a call cut off at the output limit mid-way through a file's
                 // content. Resending the same request reproduces it, so ask for smaller parts.
                 return AgentModelReply.Malformed(LooksTruncated(toolCall.ArgumentsJson)
@@ -495,8 +502,82 @@ namespace Malx_AI.Agent
         /// <summary>Whether this request asks the model to think first.</summary>
         internal bool ThinkingForNextTurn => _thinkingEnabled && !_actWithoutThinking;
 
+        private bool ThinkingForNextTurnLogged => ThinkingForNextTurn;
+
+        /// <summary>
+        /// Set with <see cref="_actWithoutThinking"/>. Switching thinking off is not enough on its
+        /// own: at Light and Medium it was already off on every request, and the owner's model
+        /// reasoned at length anyway. So once a model has overthought this task, the rest of the
+        /// run also gets a much tighter thinking budget, whatever the server does with the switch.
+        /// </summary>
+        private bool _overthoughtThisRun => _actWithoutThinking;
+
+        /// <summary>Thinking budget for this turn: the effort's, or the tight one after an overthink.</summary>
+        internal (int Chars, TimeSpan Time) ThinkingBudget()
+        {
+            if (!_overthoughtThisRun)
+                return (Limits.ThinkingChars, Limits.ThinkingTime);
+            int chars = Limits.ThinkingChars > 0 ? Math.Min(Limits.ThinkingChars, TightThinkingChars) : TightThinkingChars;
+            TimeSpan time = Limits.ThinkingTime > TimeSpan.Zero && Limits.ThinkingTime < TightThinkingTime ? Limits.ThinkingTime : TightThinkingTime;
+            return (chars, time);
+        }
+
+        internal const int TightThinkingChars = 2_500;
+        internal static readonly TimeSpan TightThinkingTime = TimeSpan.FromSeconds(25);
+
+        /// <summary>
+        /// Most characters one write_file/append_file call may stream. About three minutes of output
+        /// on a slow self-hosted server; the cloud limit sits above the 38,000-character file a cloud
+        /// model wrote in one call in under four minutes.
+        /// </summary>
+        internal const int SelfHostedWriteCapChars = 12_000;
+        internal const int CloudWriteCapChars = 48_000;
+
+        /// <summary>Decides whether a write target already exists. Relative paths are resolved by the host.</summary>
+        public Func<string, bool>? TargetExists { get; init; }
+
+        /// <summary>
+        /// Keeps the complete lines of a write_file/append_file call that was cut off, instead of
+        /// discarding them. Never for edit_file, never over an existing file with write_file (that
+        /// would replace it with a fragment), and only with at least
+        /// <see cref="PartialFileWrite.MinimumLines"/> whole lines. The model is told plainly that the
+        /// file is incomplete and where to continue.
+        /// </summary>
+        private AgentModelReply? TrySalvageCutOffWrite(OpenRouterToolCall toolCall, string? reasoning)
+        {
+            string tool = toolCall.Name.ToLowerInvariant();
+            if (tool is not (AgentToolNames.WriteFile or AgentToolNames.AppendFile))
+                return null;
+            if (!PartialFileWrite.TryExtract(toolCall.ArgumentsJson, out string path, out string content, out int lines, out string lastLine))
+                return null;
+            if (tool == AgentToolNames.WriteFile)
+            {
+                bool exists = TargetExists != null
+                    ? TargetExists(path)
+                    : !System.IO.Path.IsPathRooted(path) || System.IO.File.Exists(path);
+                if (exists)
+                    return null;
+            }
+
+            var arguments = new Dictionary<string, string> { ["path"] = path, ["content"] = content };
+            var call = new OpenRouterToolCall(toolCall.Id, tool, JsonSerializer.Serialize(arguments));
+            _pendingToolCall = call;
+            _pendingReasoning = ShouldReturnReasoning(_modelId, _thinkingEnabled) ? ClipReasoning(reasoning) : null;
+            return AgentModelReply.Tool(new AgentToolCall(tool, arguments)) with
+            {
+                Narration = $"Saving the first {lines} lines of {System.IO.Path.GetFileName(path)}",
+                Reasoning = reasoning,
+                ObservationNote = PartialWriteNote(tool, path, lines, lastLine)
+            };
+        }
+
+        internal static string PartialWriteNote(string tool, string path, int lines, string lastLine)
+            => $"Partial: your {tool} call for {path} was too long for one call, so only its first {lines} complete lines were saved. "
+               + "The file is INCOMPLETE. Continue it with append_file (about 150 lines per call), starting with the line that comes right after this one:\n"
+               + (lastLine.Length > 200 ? lastLine[..200] : lastLine);
+
         /// <summary>How much of a stopped turn's plan is handed back to the model.</summary>
-        internal const int OverthinkPlanChars = 2_500;
+        internal const int OverthinkPlanChars = 1_200;
 
         /// <summary>What the model is told after it planned at length without calling a tool.</summary>
         internal static string OverthinkGuidance(string plan)
@@ -556,6 +637,8 @@ namespace Malx_AI.Agent
                     // (then hit the body-read timeout). Streaming keeps the connection observably
                     // alive and lets the UI show the tool call as it forms. The Workplace runs on
                     // exactly one model, so there is no cross-model fallback here.
+                    bool selfHosted = _service.IsCustomEndpointModel(_modelId);
+                    using IDisposable sizeCap = ToolCallSizeCap.Use(selfHosted ? SelfHostedWriteCapChars : CloudWriteCapChars);
                     OpenRouterChatResponse response = await _service.SendConversationStreamAsync(
                         _messages,
                         _systemPrompt,

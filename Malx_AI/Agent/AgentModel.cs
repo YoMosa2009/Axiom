@@ -80,6 +80,12 @@ namespace Malx_AI.Agent
         /// model's reasoning channel). Shown in a collapsed "Thought for …" block; null otherwise.
         /// </summary>
         public string? Reasoning { get; init; }
+
+        /// <summary>
+        /// Put in front of this call's result in the history, so the model (and any compacted
+        /// summary of the step) knows something about how it ran, such as a write that was cut short.
+        /// </summary>
+        public string? ObservationNote { get; init; }
     }
 
     /// <summary>

@@ -54,6 +54,9 @@ namespace Malx_AI.Agent
         /// </summary>
         public IReadOnlyCollection<string> ReadableAttachments { get; init; } = Array.Empty<string>();
 
+        /// <summary>Axiom's own files the agent may read outside its folder (its task tracker).</summary>
+        public IReadOnlyCollection<string> ReadableInternal { get; init; } = Array.Empty<string>();
+
         // C:\..., D:/..., "quoted paths with spaces" and 'single-quoted' ones.
         private static readonly Regex NamedPathRegex = new(
             @"""(?<p>[A-Za-z]:[\\/][^""\r\n]+)""|'(?<p>[A-Za-z]:[\\/][^'\r\n]+)'|(?<![A-Za-z0-9_])(?<p>[A-Za-z]:[\\/][^\s""'`<>|*?]*)",
@@ -111,7 +114,20 @@ namespace Malx_AI.Agent
         {
             if (Allows(absolutePath))
                 return true;
-            if (ReadableAttachments.Count == 0 || string.IsNullOrWhiteSpace(absolutePath))
+            if (string.IsNullOrWhiteSpace(absolutePath))
+                return false;
+            foreach (string own in ReadableInternal)
+            {
+                try
+                {
+                    if (string.Equals(Path.GetFullPath(own), Path.GetFullPath(absolutePath), StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+                {
+                }
+            }
+            if (ReadableAttachments.Count == 0)
                 return false;
 
             try

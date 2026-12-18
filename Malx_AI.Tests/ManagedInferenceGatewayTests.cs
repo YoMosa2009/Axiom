@@ -591,6 +591,93 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
         Assert.True(OpenRouterChatService.FirstContentTimeout(customTransport: false, hasTools: false) <= TimeSpan.FromMinutes(1));
     }
 
+    private static string WriteFileStream(string path, int lines)
+    {
+        string content = string.Concat(Enumerable.Range(1, lines).Select(i => $"const line{i} = {i}; // a line of the simulator\n"));
+        string args = JsonSerializer.Serialize(new Dictionary<string, string> { ["path"] = path, ["content"] = content });
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < args.Length; i += 400)
+        {
+            string piece = args.Substring(i, Math.Min(400, args.Length - i));
+            object call = i == 0
+                ? new { index = 0, id = "call_w", type = "function", function = new { name = "write_file", arguments = piece } }
+                : new { index = 0, function = new { arguments = piece } };
+            sb.Append("data: ").Append(JsonSerializer.Serialize(new { id = "gen-w", choices = new[] { new { delta = new { tool_calls = new[] { call } }, index = 0 } } })).Append("\n\n");
+        }
+        sb.Append("data: {\"id\":\"gen-w\",\"choices\":[],\"usage\":{\"cost\":0.00005,\"prompt_tokens\":100,\"completion_tokens\":900}}\n\n");
+        sb.Append("data: [DONE]\n\n");
+        return sb.ToString();
+    }
+
+    [Fact]
+    public async Task AWholeAppInOneWriteIsStoppedAtTheCapAndItsCompleteLinesAreKept()
+    {
+        // Owner run, 2026-12-17: an 8-minute write_file of a whole app hit the output limit and was
+        // discarded; the model then started the same file again.
+        string path = Path.Combine(Path.GetTempPath(), $"axiom-partial-{Guid.NewGuid():N}", "simulator.js");
+        var (reply, _) = await RunAgentTurnAgainst(WriteFileStream(path, 2_000),
+            new AgentTurnLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)));
+
+        Assert.NotNull(reply.Call);
+        Assert.Equal("write_file", reply.Call!.Tool);
+        Assert.Equal(path, reply.Call.Arguments["path"]);
+        string kept = reply.Call.Arguments["content"];
+        Assert.EndsWith("\n", kept);
+        Assert.InRange(kept.Length, 20_000, CloudAgentModel.CloudWriteCapChars);
+        Assert.StartsWith("const line1 = 1;", kept);
+        Assert.All(kept.TrimEnd('\n').Split('\n'), line => Assert.EndsWith("// a line of the simulator", line));
+        Assert.StartsWith("Partial:", reply.ObservationNote);
+        Assert.Contains("INCOMPLETE", reply.ObservationNote);
+    }
+
+    [Fact]
+    public async Task ACutOffWriteIsNotSalvagedOverAnExistingFile()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"axiom-partial-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        string path = Path.Combine(dir, "app.js");
+        File.WriteAllText(path, "the user's working file");
+        try
+        {
+            var (reply, _) = await RunAgentTurnAgainst(WriteFileStream(path, 2_000),
+                new AgentTurnLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)));
+
+            Assert.Null(reply.Call);
+            Assert.Contains("cut off", reply.ProtocolError);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AfterOneOverthinkTheRestOfTheRunHasATightThinkingBudgetEvenWithThinkingAlreadyOff()
+    {
+        // Owner runs, 2026-12-17: at Medium thinking is already off on every request and the model
+        // reasoned at length anyway, so "switch thinking off" alone changed nothing.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var upstream = new InferenceFixture(HttpStatusCode.OK, ReasoningOnlyStream(6, 600), "text/event-stream");
+        using var openRouter = new HttpClient(upstream);
+        await using var gateway = LocalGateway.Create(LocalToken, _database, port: 0,
+            inference: new OpenRouterInference("openrouter-fixture", openRouter));
+        await gateway.StartAsync(timeout.Token);
+        var desktop = new OpenRouterChatService();
+        desktop.SetManagedEndpoint(new Uri(new Uri(gateway.Urls.Single()), "v1").AbsoluteUri, LocalToken);
+        var agent = new CloudAgentModel(desktop, OpenRouterChatService.AxiomManagedModelId, "Agent.", thinkingEnabled: false)
+        {
+            Delay = (_, _) => Task.CompletedTask,
+            Limits = AgentTurnLimits.For(EffortLevel.Medium, selfHosted: true),
+        };
+        Assert.Equal(AgentTurnLimits.For(EffortLevel.Medium, true).ThinkingChars, agent.ThinkingBudget().Chars);
+
+        AgentModelReply reply = await agent.NextAsync("Build a wind tunnel simulator", Array.Empty<AgentExchange>(), timeout.Token);
+
+        Assert.Contains("Do not plan again", reply.ProtocolError);
+        Assert.Equal(CloudAgentModel.TightThinkingChars, agent.ThinkingBudget().Chars);
+        Assert.Equal(CloudAgentModel.TightThinkingTime, agent.ThinkingBudget().Time);
+    }
+
     [Fact]
     public void ThinkingBudgetsGrowWithEffortAndUltraIsUnlimited()
     {

@@ -43,6 +43,35 @@ namespace Malx_AI
     /// minutes shows its thinking live instead of a bare "Thinking 280s" (owner run, 2026-12-16:
     /// a 5-minute thinking turn looked stalled and was stopped).
     /// </summary>
+    /// <summary>
+    /// The most characters one write_file or append_file call may stream before the transport stops
+    /// it and returns what arrived (see <see cref="Agent.PartialFileWrite"/>). Set per agent turn.
+    /// </summary>
+    internal static class ToolCallSizeCap
+    {
+        private static readonly AsyncLocal<int> Cap = new();
+
+        public static int Current => Cap.Value;
+
+        public static IDisposable Use(int chars)
+        {
+            int previous = Cap.Value;
+            Cap.Value = chars;
+            return new Restore(previous);
+        }
+
+        public static bool Exceeded(string toolName, int argumentChars)
+            => Cap.Value > 0
+               && argumentChars > Cap.Value
+               && (string.Equals(toolName, "write_file", StringComparison.OrdinalIgnoreCase)
+                   || string.Equals(toolName, "append_file", StringComparison.OrdinalIgnoreCase));
+
+        private sealed class Restore(int previous) : IDisposable
+        {
+            public void Dispose() => Cap.Value = previous;
+        }
+    }
+
     internal static class ReasoningStream
     {
         private static readonly AsyncLocal<Action<string>?> Listener = new();

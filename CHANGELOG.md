@@ -95,7 +95,14 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
   7.5 minutes designing an app), ran out of room before taking any action, and then started the same plan again.
   Each step now has a thinking budget, in length and in time, set by the effort level (Medium: about 90 seconds).
   Past it, the model gets its plan back and works the rest of that task with thinking switched off, so it acts
-  instead of planning again.
+  instead of planning again. Models that keep reasoning with thinking switched off get a much tighter budget for
+  the rest of that task.
+- **A long file write is no longer thrown away.** A model that wrote a whole app in one go could run for minutes, hit
+  its output limit, and lose all of it. Now a write that gets too long is stopped, its complete lines are saved, and
+  the model is told the file is incomplete and to continue it in parts. Only new files and appends, never edits.
+- **No more task-tracker files in your folders.** Workplace kept its task notes (AXIOM_TASK_TRACKER.md and a .bak
+  copy) in the folder it was working in, which could be the root of a drive. They now live in Axiom's own data
+  folder, and old ones are moved there the next time a session opens that folder.
 - **Cloud steps that write files finish.** A cloud model composing a file sends only "still working" signals until
   the file is ready. Axiom gave up after 45 seconds of that and sent the step again from the start, up to six times,
   so the step never finished. With tools in use, cloud models now get the same few minutes the Hybrid server had.

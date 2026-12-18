@@ -2050,6 +2050,19 @@ namespace Malx_AI
                         onToolCallProgress(current.Name.ToString(), current.Arguments.Length);
                     }
 
+                    // A whole app in one write_file ran 8 minutes on a self-hosted model, hit the
+                    // output limit and was thrown away. Past the agent's per-call cap the stream is
+                    // stopped and the call returned as it stands, so the complete lines can be kept.
+                    if (toolCallAccumulators.Count > 0)
+                    {
+                        StreamingToolCallAccumulator writing = toolCallAccumulators[toolCallAccumulators.Keys.Max()];
+                        if (ToolCallSizeCap.Exceeded(writing.Name.ToString(), writing.Arguments.Length))
+                        {
+                            cutOffByLimit = true;
+                            break;
+                        }
+                    }
+
                     if (!anyDeltaReceived
                         && (textBuilder.Length > 0 || reasoningBuilder.Length > 0 || toolCallAccumulators.Count > 0))
                     {
@@ -2376,6 +2389,10 @@ namespace Malx_AI
                 // A server that lists reasoning_effort controls thinking, so say "off" plainly
                 // instead of leaving it to the server's own default for the loaded model.
                 payload["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false };
+                // Templates that read reasoning_effort instead of enable_thinking ignored the line
+                // above and kept thinking at length on every step (owner runs, 2026-12-17).
+                if (_customEndpointSupportsReasoningEffort)
+                    payload["reasoning_effort"] = "low";
             }
 
             if (tools != null && tools.Count > 0 && SupportsParameter(modelId, "tools"))
