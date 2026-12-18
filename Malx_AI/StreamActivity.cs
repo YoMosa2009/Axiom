@@ -44,29 +44,31 @@ namespace Malx_AI
     /// a 5-minute thinking turn looked stalled and was stopped).
     /// </summary>
     /// <summary>
-    /// The most characters one write_file or append_file call may stream before the transport stops
-    /// it and returns what arrived (see <see cref="Agent.PartialFileWrite"/>). Set per agent turn.
+    /// How long one write_file or append_file call may keep streaming before the transport stops it
+    /// and returns what arrived, so its complete lines can be kept (see <see cref="Agent.PartialFileWrite"/>).
+    /// A limit in time, not size: a fast model writing a large file is never stopped, only one that
+    /// would otherwise spend minutes on a single call and then lose it all. Set per agent turn.
     /// </summary>
-    internal static class ToolCallSizeCap
+    internal static class WriteTimeCap
     {
-        private static readonly AsyncLocal<int> Cap = new();
+        private static readonly AsyncLocal<TimeSpan> Cap = new();
 
-        public static int Current => Cap.Value;
+        public static TimeSpan Current => Cap.Value;
 
-        public static IDisposable Use(int chars)
+        public static IDisposable Use(TimeSpan limit)
         {
-            int previous = Cap.Value;
-            Cap.Value = chars;
+            TimeSpan previous = Cap.Value;
+            Cap.Value = limit;
             return new Restore(previous);
         }
 
-        public static bool Exceeded(string toolName, int argumentChars)
-            => Cap.Value > 0
-               && argumentChars > Cap.Value
+        public static bool Exceeded(string toolName, TimeSpan writing)
+            => Cap.Value > TimeSpan.Zero
+               && writing > Cap.Value
                && (string.Equals(toolName, "write_file", StringComparison.OrdinalIgnoreCase)
                    || string.Equals(toolName, "append_file", StringComparison.OrdinalIgnoreCase));
 
-        private sealed class Restore(int previous) : IDisposable
+        private sealed class Restore(TimeSpan previous) : IDisposable
         {
             public void Dispose() => Cap.Value = previous;
         }
@@ -143,8 +145,22 @@ namespace Malx_AI
                 EffortLevel.ExtraHigh => TimeSpan.FromMinutes(5),
                 _ => TimeSpan.Zero
             };
-            return new AgentTurnLimits(idle, total) { ThinkingChars = thinkingChars, ThinkingTime = thinkingTime };
+            // How long one file write may stream. Kept well inside the turn's total, which would
+            // otherwise cancel the write and lose all of it.
+            TimeSpan writeTime = effort switch
+            {
+                EffortLevel.Light => TimeSpan.FromMinutes(2),
+                EffortLevel.Medium => TimeSpan.FromMinutes(3),
+                EffortLevel.High => TimeSpan.FromMinutes(4),
+                _ => TimeSpan.FromMinutes(5)
+            };
+            if (writeTime > total - TimeSpan.FromMinutes(1))
+                writeTime = total - TimeSpan.FromMinutes(1);
+            return new AgentTurnLimits(idle, total) { ThinkingChars = thinkingChars, ThinkingTime = thinkingTime, WriteTime = writeTime };
         }
+
+        /// <summary>How long one write_file/append_file call may stream before its complete lines are kept and it is stopped; zero for no limit.</summary>
+        public TimeSpan WriteTime { get; init; }
 
         /// <summary>How long a turn may stream reasoning before it must act; zero for no limit.</summary>
         public TimeSpan ThinkingTime { get; init; }

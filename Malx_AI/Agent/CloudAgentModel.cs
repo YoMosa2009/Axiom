@@ -525,14 +525,6 @@ namespace Malx_AI.Agent
         internal const int TightThinkingChars = 2_500;
         internal static readonly TimeSpan TightThinkingTime = TimeSpan.FromSeconds(25);
 
-        /// <summary>
-        /// Most characters one write_file/append_file call may stream. About three minutes of output
-        /// on a slow self-hosted server; the cloud limit sits above the 38,000-character file a cloud
-        /// model wrote in one call in under four minutes.
-        /// </summary>
-        internal const int SelfHostedWriteCapChars = 12_000;
-        internal const int CloudWriteCapChars = 48_000;
-
         /// <summary>Decides whether a write target already exists. Relative paths are resolved by the host.</summary>
         public Func<string, bool>? TargetExists { get; init; }
 
@@ -637,8 +629,7 @@ namespace Malx_AI.Agent
                     // (then hit the body-read timeout). Streaming keeps the connection observably
                     // alive and lets the UI show the tool call as it forms. The Workplace runs on
                     // exactly one model, so there is no cross-model fallback here.
-                    bool selfHosted = _service.IsCustomEndpointModel(_modelId);
-                    using IDisposable sizeCap = ToolCallSizeCap.Use(selfHosted ? SelfHostedWriteCapChars : CloudWriteCapChars);
+                    using IDisposable writeCap = WriteTimeCap.Use(Limits.WriteTime);
                     OpenRouterChatResponse response = await _service.SendConversationStreamAsync(
                         _messages,
                         _systemPrompt,

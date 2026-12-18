@@ -596,9 +596,10 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
         string content = string.Concat(Enumerable.Range(1, lines).Select(i => $"const line{i} = {i}; // a line of the simulator\n"));
         string args = JsonSerializer.Serialize(new Dictionary<string, string> { ["path"] = path, ["content"] = content });
         var sb = new System.Text.StringBuilder();
-        for (int i = 0; i < args.Length; i += 400)
+        // The first piece is large enough to hold 20+ whole lines, so a write stopped at once still has some to keep.
+        for (int i = 0, size = 4_000; i < args.Length; i += size, size = 400)
         {
-            string piece = args.Substring(i, Math.Min(400, args.Length - i));
+            string piece = args.Substring(i, Math.Min(size, args.Length - i));
             object call = i == 0
                 ? new { index = 0, id = "call_w", type = "function", function = new { name = "write_file", arguments = piece } }
                 : new { index = 0, function = new { arguments = piece } };
@@ -616,18 +617,46 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
         // discarded; the model then started the same file again.
         string path = Path.Combine(Path.GetTempPath(), $"axiom-partial-{Guid.NewGuid():N}", "simulator.js");
         var (reply, _) = await RunAgentTurnAgainst(WriteFileStream(path, 2_000),
-            new AgentTurnLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)));
+            new AgentTurnLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)) { WriteTime = TimeSpan.FromTicks(1) });
 
         Assert.NotNull(reply.Call);
         Assert.Equal("write_file", reply.Call!.Tool);
         Assert.Equal(path, reply.Call.Arguments["path"]);
         string kept = reply.Call.Arguments["content"];
         Assert.EndsWith("\n", kept);
-        Assert.InRange(kept.Length, 20_000, CloudAgentModel.CloudWriteCapChars);
+        Assert.InRange(kept.Length, 20 * 45, 2_000 * 45 - 1);
         Assert.StartsWith("const line1 = 1;", kept);
         Assert.All(kept.TrimEnd('\n').Split('\n'), line => Assert.EndsWith("// a line of the simulator", line));
         Assert.StartsWith("Partial:", reply.ObservationNote);
         Assert.Contains("INCOMPLETE", reply.ObservationNote);
+    }
+
+    [Fact]
+    public async Task AFastModelWritingALargeFileIsNeverCut()
+    {
+        // Owner, 2026-12-17: a large, fast self-hosted model must not be held to a slow model's limits.
+        string path = Path.Combine(Path.GetTempPath(), $"axiom-full-{Guid.NewGuid():N}", "simulator.js");
+        var (reply, _) = await RunAgentTurnAgainst(WriteFileStream(path, 2_000),
+            AgentTurnLimits.For(EffortLevel.Medium, selfHosted: true));
+
+        Assert.Equal("write_file", reply.Call!.Tool);
+        Assert.Equal(2_000, reply.Call.Arguments["content"].Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
+        Assert.Null(reply.ObservationNote);
+    }
+
+    [Fact]
+    public async Task AWriteCutOffByTheOutputLimitKeepsItsCompleteLines()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"axiom-limit-{Guid.NewGuid():N}", "simulator.js");
+        string stream = WriteFileStream(path, 300);
+        // Drop the last argument chunk, as a server does when max_tokens runs out mid-call.
+        int last = stream.LastIndexOf("data: {\"id\":\"gen-w\",\"choices\":[{", StringComparison.Ordinal);
+        int next = stream.IndexOf("\n\n", last, StringComparison.Ordinal) + 2;
+        stream = stream[..last] + stream[next..];
+        var (reply, _) = await RunAgentTurnAgainst(stream, new AgentTurnLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)));
+
+        Assert.Equal("write_file", reply.Call!.Tool);
+        Assert.StartsWith("Partial:", reply.ObservationNote);
     }
 
     [Fact]
@@ -640,7 +669,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
         try
         {
             var (reply, _) = await RunAgentTurnAgainst(WriteFileStream(path, 2_000),
-                new AgentTurnLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)));
+                new AgentTurnLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)) { WriteTime = TimeSpan.FromTicks(1) });
 
             Assert.Null(reply.Call);
             Assert.Contains("cut off", reply.ProtocolError);

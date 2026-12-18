@@ -1812,6 +1812,7 @@ namespace Malx_AI
             int consecutivePadDeltas = 0;
             bool padDegenerationDetected = false;
             bool streamStalled = false;
+            DateTime? toolCallStartedUtc = null;
             string providerStreamError = string.Empty;
             bool nonRetryableCustomStreamError = false;
             string firstStreamLineSample = string.Empty;
@@ -2050,13 +2051,16 @@ namespace Malx_AI
                         onToolCallProgress(current.Name.ToString(), current.Arguments.Length);
                     }
 
-                    // A whole app in one write_file ran 8 minutes on a self-hosted model, hit the
-                    // output limit and was thrown away. Past the agent's per-call cap the stream is
-                    // stopped and the call returned as it stands, so the complete lines can be kept.
+                    // A whole app in one write_file ran 8 minutes on a slow self-hosted model, hit
+                    // the output limit and was thrown away. A write still streaming past the agent's
+                    // time limit is stopped and returned as it stands, so its complete lines can be
+                    // kept. Fast models finish long before the limit and are never affected.
                     if (toolCallAccumulators.Count > 0)
                     {
+                        if (toolCallStartedUtc == null)
+                            toolCallStartedUtc = DateTime.UtcNow;
                         StreamingToolCallAccumulator writing = toolCallAccumulators[toolCallAccumulators.Keys.Max()];
-                        if (ToolCallSizeCap.Exceeded(writing.Name.ToString(), writing.Arguments.Length))
+                        if (WriteTimeCap.Exceeded(writing.Name.ToString(), DateTime.UtcNow - toolCallStartedUtc.Value))
                         {
                             cutOffByLimit = true;
                             break;

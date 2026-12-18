@@ -97,9 +97,10 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
   Past it, the model gets its plan back and works the rest of that task with thinking switched off, so it acts
   instead of planning again. Models that keep reasoning with thinking switched off get a much tighter budget for
   the rest of that task.
-- **A long file write is no longer thrown away.** A model that wrote a whole app in one go could run for minutes, hit
-  its output limit, and lose all of it. Now a write that gets too long is stopped, its complete lines are saved, and
-  the model is told the file is incomplete and to continue it in parts. Only new files and appends, never edits.
+- **A long file write is no longer thrown away.** A slow model writing a whole app in one go could run for minutes,
+  hit its output limit, and lose all of it. Now a write cut off by the output limit, or still going after a few
+  minutes (3 at Medium), keeps its complete lines, and the model is told the file is incomplete and to continue it in
+  parts. Fast models writing large files are not affected. Only new files and appends, never edits.
 - **No more task-tracker files in your folders.** Workplace kept its task notes (AXIOM_TASK_TRACKER.md and a .bak
   copy) in the folder it was working in, which could be the root of a drive. They now live in Axiom's own data
   folder, and old ones are moved there the next time a session opens that folder.
