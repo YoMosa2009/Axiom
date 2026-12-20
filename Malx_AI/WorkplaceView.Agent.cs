@@ -443,7 +443,9 @@ namespace Malx_AI
             public string RenderFrozen()
                 => StepLines.Count == 0
                     ? string.Empty
-                    : ActivityBlock();
+                    // Every step, closed: the list opens, so nothing needs folding away (folded
+                    // steps on a finished card could never be seen again).
+                    : AgentCardMarkup.Activity(StepLines, AgentActivityView.DonePrefix + ActivityId + " " + AgentActivityRows.Summary(StepLines));
 
             /// <summary>
             /// The latest steps (thinking rows count as steps, so twice the usual number), with

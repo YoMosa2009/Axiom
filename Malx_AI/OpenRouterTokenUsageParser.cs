@@ -36,6 +36,27 @@ namespace Malx_AI
         }
 
         /// <summary>
+        /// A llama.cpp server's "timings" object (on its final streamed chunk), or null. Other
+        /// servers do not send one.
+        /// </summary>
+        public static ServerTimings? TryParseTimings(JsonElement root)
+        {
+            if (!TryGetPropertyIgnoreCase(root, "timings", out JsonElement timings)
+                || timings.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+            static double Ms(JsonElement element, string name)
+                => TryGetPropertyIgnoreCase(element, name, out JsonElement value) && value.ValueKind == JsonValueKind.Number
+                    ? Math.Max(0, value.GetDouble())
+                    : 0;
+            bool any = TryReadTokenCount(timings, "prompt_n", out int prompt);
+            any |= TryReadTokenCount(timings, "predicted_n", out int predicted);
+            TryReadTokenCount(timings, "cache_n", out int cached);
+            return any ? new ServerTimings(prompt, Ms(timings, "prompt_ms"), cached, predicted, Ms(timings, "predicted_ms")) : null;
+        }
+
+        /// <summary>
         /// Usage estimate for a reply whose server reported none: the corrected prompt estimate,
         /// plus about four streamed characters per completion token. Null when there is nothing
         /// to count.

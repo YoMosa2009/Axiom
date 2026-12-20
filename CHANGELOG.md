@@ -110,6 +110,14 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
   run ("Thought 2 times, Edited 1 file, Ran 3 commands") and opens to a row per step, each with an icon for its
   kind (thinking, command, file read, edit, search, web). Thinking rows open to that step's thinking, and the
   list can be opened and closed while the model works and after it finishes.
+- **Screenshots no longer slow down the next step on Hybrid Local.** Each new screenshot used to make Axiom
+  drop an older one from the conversation, which changed its middle, so a self-hosted server had to read
+  everything after that point again (steps of up to 7.5 minutes on a 30B model). Up to 4 screenshots now stay
+  as they are, and older ones are dropped together only after that. Servers and providers that reuse what they
+  already read benefit the same way. Each step's log line now includes the server's own timing when it
+  reports one (llama.cpp), and how long the first output took.
+- **Steps are never lost from a split card.** When the model wrote a longer message mid-run, the steps before
+  it were folded into "N earlier actions" for good. That card now keeps every step in its list (closed).
 - **No more task-tracker files in your folders.** Workplace kept its task notes (AXIOM_TASK_TRACKER.md and a .bak
   copy) in the folder it was working in, which could be the root of a drive. They now live in Axiom's own data
   folder, and old ones are moved there the next time a session opens that folder.

@@ -295,10 +295,12 @@ namespace Malx_AI.Agent
             {
                 var timer = System.Diagnostics.Stopwatch.StartNew();
                 long lastActivityMs = 0;
+                long firstOutputMs = -1;
                 string? stopReason = null;
                 using IDisposable activity = StreamActivity.Use(() =>
                 {
                     Interlocked.Exchange(ref lastActivityMs, timer.ElapsedMilliseconds);
+                    Interlocked.CompareExchange(ref firstOutputMs, timer.ElapsedMilliseconds, -1);
                     Interlocked.CompareExchange(ref _turnFirstOutputTicks, DateTime.UtcNow.Ticks, 0);
                 });
                 long reasoningChars = 0;
@@ -382,7 +384,11 @@ namespace Malx_AI.Agent
                 finally
                 {
                     await BackendLogService.LogEventAsync("ComputerAgent.ModelTurn",
-                        $"model:{_modelId} elapsedMs:{timer.ElapsedMilliseconds} deadlineExpired:{deadline.IsCancellationRequested && !token.IsCancellationRequested}"
+                        $"model:{_modelId} elapsedMs:{timer.ElapsedMilliseconds} firstOutputMs:{Interlocked.Read(ref firstOutputMs)}"
+                        + $" deadlineExpired:{deadline.IsCancellationRequested && !token.IsCancellationRequested}"
+                        + (response?.Usage is { } turnUsage ? $" promptTokens:{turnUsage.PromptTokens}{(turnUsage.IsEstimated ? "~" : string.Empty)}" : string.Empty)
+                        + (response?.Usage?.Timings is { } serverTimings ? $" server:[{serverTimings}]" : string.Empty)
+                        + (_lastAddedImage ? " afterImage" : string.Empty)
                         + $" thinking:{(ThinkingForNextTurnLogged ? "on" : "off")} reasoningChars:{Interlocked.Read(ref reasoningChars)}"
                         + (_overthoughtThisRun ? " budget:tight" : string.Empty)
                         + (response?.ToolCalls is { Count: > 0 } calls ? $" toolArgChars:{calls[0].Name}:{calls[0].ArgumentsJson?.Length ?? 0}" : string.Empty)
@@ -772,6 +778,23 @@ namespace Malx_AI.Agent
         public Action<string>? OnWaiting { get; set; }
 
         private bool _lastTurnWasTruncatedToolCall;
+
+        // Whether the newest step added a picture (logged: the next turn reads it).
+        private bool _lastAddedImage;
+
+        /// <summary>
+        /// Most pictures kept in the conversation at once. Past it, all but the newest earlier one
+        /// are dropped together, so the conversation's earlier part changes once every few
+        /// pictures instead of at every one.
+        /// </summary>
+        /// <remarks>
+        /// Dropping an earlier picture rewrites the conversation where it was, and a server that
+        /// reuses what it already read (llama.cpp's prompt cache, providers' prompt caching) must
+        /// read everything after that point again. Owner run, 2026-12-20: dropping the oldest
+        /// picture at every new screenshot made those steps on a self-hosted 30B model take about
+        /// 7.5 minutes. Agent runs take at most 4 screenshots, so they now never rewrite.
+        /// </remarks>
+        internal const int MaxKeptImages = 4;
         private bool _lastTurnWasRateLimited;
 
         internal static bool IsTruncatedToolCallFailure(string? message)
@@ -881,8 +904,10 @@ namespace Malx_AI.Agent
             _messages.Add(new OpenRouterMessage("assistant", string.Empty, ToolCalls: [call], ReasoningContent: reasoning, AgentStep: true));
             _messages.Add(new OpenRouterMessage("tool", exchange.Observation, ToolCallId: call.Id, PreserveFullText: preserveToolText, AgentStep: true));
 
+            _lastAddedImage = false;
             if (!string.IsNullOrWhiteSpace(exchange.ImageDataUrl) && _service.SupportsImageInput(_modelId))
             {
+                _lastAddedImage = true;
                 var visualIndices = new List<int>();
                 for (int m = 0; m < _messages.Count; m++)
                 {
@@ -893,15 +918,16 @@ namespace Malx_AI.Agent
                         visualIndices.Add(m);
                     }
                 }
+                // Room for this one: keep them all. Otherwise keep only the newest earlier picture.
+                if (visualIndices.Count < MaxKeptImages)
+                    visualIndices.Clear();
                 while (visualIndices.Count > 1)
                 {
                     int oldestIdx = visualIndices[0];
                     visualIndices.RemoveAt(0);
-                    _messages[oldestIdx] = _messages[oldestIdx] with
-                    {
-                        ImageDataUrls = null,
-                        PreserveFullText = false
-                    };
+                    // The note stays (kept in full): dropped later by the history trimmer, it would
+                    // change the conversation again at its old place.
+                    _messages[oldestIdx] = _messages[oldestIdx] with { ImageDataUrls = null };
                 }
 
                 _messages.Add(new OpenRouterMessage(

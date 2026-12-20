@@ -744,6 +744,70 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     }
 
     [Fact]
+    public async Task ScreenshotsDoNotRewriteTheEarlierConversationUntilTheyPileUp()
+    {
+        // Owner run, 2026-12-20: each new screenshot dropped the oldest picture, which rewrote the
+        // middle of the conversation; the self-hosted server then re-read everything after it and
+        // those steps took about 7.5 minutes. Up to MaxKeptImages pictures, a request is the last
+        // one plus the new step, so a server's cache of what it already read stays valid.
+        var bodies = new List<string>();
+        int call = 0;
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        await using var app = builder.Build();
+        app.MapPost("/v1/chat/completions", async (HttpContext context) =>
+        {
+            using var reader = new StreamReader(context.Request.Body);
+            string body = await reader.ReadToEndAsync();
+            int n;
+            lock (bodies) { bodies.Add(body); n = ++call; }
+            context.Response.ContentType = "text/event-stream";
+            object toolCall = new { index = 0, id = "call_" + n, type = "function", function = new { name = "take_screenshot", arguments = "{\"window\":\"page\"}" } };
+            await context.Response.WriteAsync("data: " + JsonSerializer.Serialize(new { id = "g" + n, choices = new[] { new { delta = new { tool_calls = new[] { toolCall } }, index = 0 } } }) + "\n\n"
+                + "data: {\"id\":\"g\",\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5},\"timings\":{\"prompt_n\":7,\"prompt_ms\":1500.5,\"cache_n\":3,\"predicted_n\":5,\"predicted_ms\":80}}\n\n"
+                + "data: [DONE]\n\n");
+        });
+        await app.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var desktop = new OpenRouterChatService();
+        desktop.SetCustomEndpoint(new Uri(new Uri(app.Urls.Single()), "v1").AbsoluteUri, "local-key", "vision-test", contextWindowTokens: 262_144, supportsImageInput: true);
+        var agent = new CloudAgentModel(desktop, "vision-test", "Agent.", thinkingEnabled: false) { Delay = (_, _) => Task.CompletedTask };
+
+        var history = new List<AgentExchange>();
+        for (int step = 0; step < 7; step++)
+        {
+            AgentModelReply reply = await agent.NextAsync("Build a page and check it", history, timeout.Token);
+            Assert.NotNull(reply.Call);
+            history.Add(new AgentExchange(reply.Call!, "captured", step < 5 ? $"data:image/png;base64,QUJD{step}" : null));
+        }
+
+        static List<string> Messages(string body)
+        {
+            using var doc = JsonDocument.Parse(body);
+            return doc.RootElement.GetProperty("messages").EnumerateArray().Select(m => m.GetRawText()).ToList();
+        }
+        static int Images(string body) => System.Text.RegularExpressions.Regex.Matches(body, "QUJD").Count;
+        bool StartsWithPrevious(int request)
+        {
+            List<string> before = Messages(bodies[request - 1]), after = Messages(bodies[request]);
+            return after.Count > before.Count && before.SequenceEqual(after.Take(before.Count));
+        }
+
+        Assert.Equal(7, bodies.Count);
+        // Pictures 1 to 4 arrive in requests 1 to 4: nothing earlier changes.
+        for (int request = 1; request <= 4; request++)
+            Assert.True(StartsWithPrevious(request), $"request {request} rewrote the earlier conversation");
+        Assert.Equal(4, Images(bodies[4]));
+        // The fifth leaves the newest earlier picture and itself; the dropped ones leave their notes.
+        Assert.False(StartsWithPrevious(5));
+        Assert.Equal(2, Images(bodies[5]));
+        Assert.Equal(5, System.Text.RegularExpressions.Regex.Matches(bodies[5], "Visual observation attached").Count);
+        // And the conversation is stable again from there.
+        Assert.True(StartsWithPrevious(6));
+        Assert.Equal(new ServerTimings(7, 1500.5, 3, 5, 80), desktop.LastTokenUsage?.Timings);
+    }
+
+    [Fact]
     public void ThinkingBudgetsGrowWithEffortAndUltraIsUnlimited()
     {
         Assert.True(AgentTurnLimits.For(EffortLevel.Light, true).ThinkingChars < AgentTurnLimits.For(EffortLevel.Medium, true).ThinkingChars);

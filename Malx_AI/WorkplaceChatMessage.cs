@@ -335,7 +335,7 @@ namespace Malx_AI
         /// </summary>
         public System.Windows.UIElement? ExecutionStepsView => ExecutionSummary.Count == 0
             ? null
-            : new AgentActivityView(ExecutionStepLines, "done-" + AgentActivityView.StableHash(ExecutionSummary.Steps), openByDefault: false);
+            : new AgentActivityView(ExecutionStepLines, AgentActivityView.DonePrefix + AgentActivityView.StableHash(ExecutionSummary.Steps), openByDefault: false);
         public FlowDocument ExecutionStepsDocument => WorkplaceMarkdownDocumentFactory.Create(
             // The steps in the expander read as muted one-liners, like the live card.
             AgentCardMarkup.Activity(ExecutionSummary.Steps.Split('\n')

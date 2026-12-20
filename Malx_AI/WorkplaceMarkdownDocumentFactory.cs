@@ -112,7 +112,8 @@ namespace Malx_AI
                 ? AgentActivityView.StableHash(string.Join("\n", lines))
                 : space < 0 ? arguments : arguments[..space];
             string? summary = space < 0 ? null : arguments[(space + 1)..].Trim();
-            return new BlockUIContainer(new AgentActivityView(lines, key, openByDefault: true, summary))
+            bool finished = key.StartsWith(AgentActivityView.DonePrefix, StringComparison.Ordinal);
+            return new BlockUIContainer(new AgentActivityView(lines, key, openByDefault: !finished, summary))
             {
                 Margin = new Thickness(0, 2, 0, 6)
             };

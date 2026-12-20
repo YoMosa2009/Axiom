@@ -56,7 +56,21 @@ namespace Malx_AI
         bool IsEstimated = false,
         // Input tokens the provider served from its prompt cache (OpenAI-style
         // prompt_tokens_details.cached_tokens, or DeepSeek's prompt_cache_hit_tokens).
-        int CachedPromptTokens = 0);
+        int CachedPromptTokens = 0,
+        // How a llama.cpp server spent the request (its "timings"), when it reports them.
+        ServerTimings? Timings = null);
+
+    /// <summary>
+    /// A llama.cpp server's own account of one request: prompt tokens it had to process, how
+    /// long that took, tokens reused from its cache, and generation. The only direct evidence of
+    /// where a slow self-hosted step went (owner run, 2026-12-20: steps after a screenshot took
+    /// 3.5 to 7.5 minutes while others took seconds).
+    /// </summary>
+    public sealed record ServerTimings(int PromptTokens, double PromptMs, int CachedTokens, int GeneratedTokens, double GeneratedMs)
+    {
+        public override string ToString()
+            => $"prompt:{PromptTokens}tok/{PromptMs / 1000:0.0}s cached:{CachedTokens} gen:{GeneratedTokens}tok/{GeneratedMs / 1000:0.0}s";
+    }
 
     public sealed record AxiomSubscriptionBalance(long AllowanceMicros, long SpentMicros, long ReservedMicros, long AvailableMicros);
 
@@ -1816,6 +1830,7 @@ namespace Malx_AI
             bool nonRetryableCustomStreamError = false;
             string firstStreamLineSample = string.Empty;
             OpenRouterTokenUsage? usage = null;
+            ServerTimings? serverTimings = null;
             bool cutOffByLimit = false;
 
             try
@@ -1931,6 +1946,7 @@ namespace Malx_AI
                     using JsonDocument chunkDocument = JsonDocument.Parse(payload);
                     JsonElement root = chunkDocument.RootElement;
                     usage = OpenRouterTokenUsageParser.TryParse(root) ?? usage;
+                    serverTimings = OpenRouterTokenUsageParser.TryParseTimings(root) ?? serverTimings;
 
                     // Provider failures that happen AFTER the 200/OK headers arrive as an SSE error
                     // payload with no "choices". Skipping it silently ended the turn with an empty
@@ -2155,6 +2171,8 @@ namespace Malx_AI
                     ApplyPromptTokenCorrection(estimatedPromptTokens),
                     textBuilder.Length + reasoningBuilder.Length
                         + toolCallAccumulators.Values.Sum(call => call.Name.Length + call.Arguments.Length));
+                if (usage != null && serverTimings != null)
+                    usage = usage with { Timings = serverTimings };
                 RecordTokenUsage(usage, estimatedPromptTokens);
                 SetDetectedModel(requestedModelProfile.AliasId, requestedModelProfile.AliasLabel);
                 return new OpenRouterChatResponse(

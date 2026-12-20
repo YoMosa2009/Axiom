@@ -135,7 +135,8 @@ internal static class AgentActivityRows
         Add(Count(ActivityKind.Web), "Used the web", "time", "times");
         Add(Count(ActivityKind.Screenshot), "Took", "screenshot", "screenshots");
         Add(Count(ActivityKind.Check), "Ran", "check", "checks");
-        int other = Count(ActivityKind.Other) + Count(ActivityKind.Plan);
+        Add(Count(ActivityKind.Plan), "Updated the plan", "time", "times");
+        int other = Count(ActivityKind.Other);
         if (other > 0)
             parts.Add($"{other} other {Plural(other, "step", "steps")}");
         int failed = rows.Count(r => r.Failed);
