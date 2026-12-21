@@ -1177,14 +1177,21 @@
                         BorderBrush="{DynamicResource NotebookBorderBrush}"
                         BorderThickness="1,0,0,0"
                         ClipToBounds="True">
-                    <Grid Margin="14">
+                    <!-- Owner, 2026-12-20: slim edges; Copy source and Save live in the header's
+                         right-click menu instead of a footer row. -->
+                    <Grid Margin="6,6,6,6">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
-                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <Border Grid.Row="0" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,12">
+                        <Border Grid.Row="0" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="10,8,6,8" Margin="0,0,0,6">
+                            <Border.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem x:Name="NormalProjectCanvasCopyButton" Header="Copy source" Click="NormalProjectCanvasCopy_Click" IsEnabled="False"/>
+                                    <MenuItem x:Name="NormalProjectCanvasSaveButton" Header="Save..." Click="NormalProjectCanvasSave_Click" IsEnabled="False"/>
+                                </ContextMenu>
+                            </Border.ContextMenu>
                             <Grid x:Name="NormalProjectCanvasHeaderGrid" SizeChanged="NormalProjectCanvasHeaderGrid_SizeChanged">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" MinWidth="0"/>
@@ -1200,8 +1207,8 @@
                                                ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                                 </StackPanel>
                                 <StackPanel x:Name="NormalProjectCanvasHeaderActions" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
-                                    <Button x:Name="NormalProjectCanvasPreviewButton" Content="Preview" Click="NormalProjectCanvasPreview_Click" Style="{StaticResource SubtleButtonStyle}" FontSize="10" Height="30" MinWidth="66" Padding="10,0" Margin="0,0,5,0" IsEnabled="False"/>
-                                    <Button x:Name="NormalProjectCanvasSourceButton" Content="Source" Click="NormalProjectCanvasSource_Click" Style="{StaticResource SubtleButtonStyle}" FontSize="10" Height="30" MinWidth="58" Padding="10,0" Margin="0,0,7,0" IsEnabled="False"/>
+                                    <Button x:Name="NormalProjectCanvasSourceButton" Content="Source" Click="NormalProjectCanvasSource_Click" Style="{StaticResource SubtleButtonStyle}" FontSize="10" Height="28" MinWidth="58" Padding="10,0" Margin="0,0,4,0" IsEnabled="False"
+                                            ToolTip="Show the source; click again for the preview. Right-click the header to copy or save."/>
                                     <Button x:Name="NormalProjectCanvasExpandButton" Width="30" Height="30" Margin="0,0,4,0" Click="NormalProjectCanvasExpand_Click" Style="{StaticResource ChatInputIconButtonStyle}" ToolTip="Expand canvas" AutomationProperties.Name="Expand canvas" AutomationProperties.AutomationId="NormalProjectCanvasExpandButton">
                                         <Path Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource DarkSecondaryBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M4,9 L4,4 L9,4 M15,4 L20,4 L20,9 M20,15 L20,20 L15,20 M9,20 L4,20 L4,15"/>
                                     </Button>
@@ -1212,7 +1219,7 @@
                             </Grid>
                         </Border>
 
-                        <Border Grid.Row="1" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" CornerRadius="12" ClipToBounds="True">
+                        <Border Grid.Row="1" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" CornerRadius="10" ClipToBounds="True">
                             <Grid>
                                 <wv2:WebView2 x:Name="NormalProjectCanvasWebView" DefaultBackgroundColor="#00000000" Visibility="Collapsed"/>
                                 <TextBox x:Name="NormalProjectCanvasSourceView"
@@ -1238,10 +1245,6 @@
                             </Grid>
                         </Border>
 
-                        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
-                            <Button x:Name="NormalProjectCanvasCopyButton" Content="Copy source" Click="NormalProjectCanvasCopy_Click" Style="{StaticResource SubtleButtonStyle}" FontSize="10" Height="30" Padding="10,0" Margin="0,0,6,0" IsEnabled="False"/>
-                            <Button x:Name="NormalProjectCanvasSaveButton" Content="Save" Click="NormalProjectCanvasSave_Click" Style="{StaticResource SubtleButtonStyle}" FontSize="10" Height="30" Padding="12,0" IsEnabled="False"/>
-                        </StackPanel>
                     </Grid>
                 </Border>
 

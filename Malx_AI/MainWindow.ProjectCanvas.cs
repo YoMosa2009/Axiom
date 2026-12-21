@@ -265,7 +265,6 @@ This turn asks for a visual or document deliverable that Axiom shows in Project 
             NormalProjectCanvasSourceView.Text = artifact.RawSource ?? string.Empty;
             string artifactTitle = ArtifactRenderService.ExtractArtifactTitle(artifact);
             NormalProjectCanvasStatusText.Text = string.IsNullOrWhiteSpace(artifactTitle) ? artifact.DisplayTitle : artifactTitle;
-            NormalProjectCanvasPreviewButton.IsEnabled = true;
             NormalProjectCanvasSourceButton.IsEnabled = true;
             NormalProjectCanvasCopyButton.IsEnabled = true;
             NormalProjectCanvasSaveButton.IsEnabled = true;
@@ -349,23 +348,17 @@ This turn asks for a visual or document deliverable that Axiom shows in Project 
         private void NormalProjectCanvasClose_Click(object sender, RoutedEventArgs e)
             => SetNormalProjectCanvasExpanded(false, animated: true);
 
-        private void NormalProjectCanvasPreview_Click(object sender, RoutedEventArgs e)
-        {
-            if (!_normalProjectCanvasArtifact.SupportsPreview)
-                return;
-
-            _normalProjectCanvasPreviewMode = true;
-            RefreshNormalProjectCanvasMode();
-            _ = RenderNormalProjectCanvasAsync();
-        }
-
+        // One Source toggle (the separate Preview button was removed): on shows the source,
+        // off goes back to the rendered preview.
         private void NormalProjectCanvasSource_Click(object sender, RoutedEventArgs e)
         {
             if (!_normalProjectCanvasArtifact.SupportsPreview)
                 return;
 
-            _normalProjectCanvasPreviewMode = false;
+            _normalProjectCanvasPreviewMode = !_normalProjectCanvasPreviewMode;
             RefreshNormalProjectCanvasMode();
+            if (_normalProjectCanvasPreviewMode)
+                _ = RenderNormalProjectCanvasAsync();
         }
 
         private void RefreshNormalProjectCanvasMode()
@@ -378,7 +371,6 @@ This turn asks for a visual or document deliverable that Axiom shows in Project 
             NormalProjectCanvasSourceView.Visibility = hasArtifact && !_normalProjectCanvasPreviewMode
                 ? Visibility.Visible
                 : Visibility.Collapsed;
-            NormalProjectCanvasPreviewButton.Opacity = _normalProjectCanvasPreviewMode ? 1 : 0.62;
             NormalProjectCanvasSourceButton.Opacity = _normalProjectCanvasPreviewMode ? 0.62 : 1;
         }
 
@@ -512,7 +504,6 @@ This turn asks for a visual or document deliverable that Axiom shows in Project 
             _normalProjectCanvasNavigationSource = string.Empty;
             NormalProjectCanvasSourceView.Text = string.Empty;
             NormalProjectCanvasStatusText.Text = "Use @ProjectCanvas to render an artifact.";
-            NormalProjectCanvasPreviewButton.IsEnabled = false;
             NormalProjectCanvasSourceButton.IsEnabled = false;
             NormalProjectCanvasCopyButton.IsEnabled = false;
             NormalProjectCanvasSaveButton.IsEnabled = false;
