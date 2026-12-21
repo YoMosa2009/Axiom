@@ -57,6 +57,10 @@ internal static class AgentActivityRows
         return ThoughtMark + " Thinking process" + DetailOpen + Escape(text) + DetailClose;
     }
 
+    /// <summary>A step row carrying hidden detail, such as the saved file of a screenshot row.</summary>
+    public static string WithDetail(string line, string? detail)
+        => string.IsNullOrWhiteSpace(detail) ? line : line + DetailOpen + Escape(detail) + DetailClose;
+
     public static ActivityRow Parse(string? line)
     {
         string text = (line ?? string.Empty).Trim();
@@ -73,6 +77,14 @@ internal static class AgentActivityRows
             return new ActivityRow(ActivityKind.Thought, body.Length == 0 ? "Thinking process" : body, false, detail);
         }
 
+        string? stepDetail = null;
+        int detailStart = text.IndexOf(DetailOpen, StringComparison.Ordinal);
+        if (detailStart >= 0 && text.EndsWith(DetailClose, StringComparison.Ordinal))
+        {
+            stepDetail = Unescape(text[(detailStart + DetailOpen.Length)..^DetailClose.Length]);
+            text = text[..detailStart].TrimEnd();
+        }
+
         bool failed = false;
         if (text.Length > 0 && text[0] is '✓' or '✗' or '⊘' or '⋯')
         {
@@ -82,7 +94,7 @@ internal static class AgentActivityRows
                 return new ActivityRow(ActivityKind.Folded, text, false, null);
             failed = glyph is '✗' or '⊘';
         }
-        return new ActivityRow(KindOf(text), text, failed, null);
+        return new ActivityRow(KindOf(text), text, failed, stepDetail);
     }
 
     private static ActivityKind KindOf(string text)

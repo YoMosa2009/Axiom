@@ -3174,6 +3174,7 @@ namespace Malx_AI
         public WorkplaceView()
         {
             InitializeComponent();
+            AgentActivityView.ScreenshotOpenRequested += path => OpenScreenshotViewer(path);
             _chatScrollFollower = new ChatScrollFollower(ChatScrollViewer);
             _dictation = new DictationController(WorkplaceMicButton,
                 () => QueryInput.Text,

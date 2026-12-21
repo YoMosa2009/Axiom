@@ -86,4 +86,16 @@ public class AgentActivityRowsTests
         live.Append("```html\n<div>Some code. More code. </div>");
         Assert.Null(live.TryTake(t.AddSeconds(20)));
     }
+    [Fact]
+    public void AScreenshotRowKeepsItsPictureOutOfSightAndStillCountsAsAScreenshot()
+    {
+        string line = AgentActivityRows.WithDetail("✓ Took a screenshot (1.2s)", @"C:\Captures\screenshot_1.png");
+        ActivityRow row = AgentActivityRows.Parse(line);
+
+        Assert.Equal(ActivityKind.Screenshot, row.Kind);
+        Assert.Equal("Took a screenshot (1.2s)", row.Text);
+        Assert.Equal(@"C:\Captures\screenshot_1.png", row.Detail);
+        Assert.Equal("Took 1 screenshot", AgentActivityRows.Summary([line]));
+        Assert.Equal("✓ Ran npm test", AgentActivityRows.WithDetail("✓ Ran npm test", null));
+    }
 }

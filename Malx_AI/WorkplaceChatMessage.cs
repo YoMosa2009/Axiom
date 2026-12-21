@@ -18,6 +18,9 @@ namespace Malx_AI
         string ActionLabel,
         string? InlineContent = null);
 
+    /// <summary>A screenshot shown on a card: its small preview and the file or data: URL it came from.</summary>
+    public sealed record ViewedImageItem(ImageSource Thumbnail, string Source);
+
     public sealed class WorkplaceChatMessage : INotifyPropertyChanged
     {
         private string _content = "";
@@ -230,11 +233,28 @@ namespace Malx_AI
                 _viewedImagePaths = value ?? Array.Empty<string>();
                 _viewedImagesCache = null;
                 OnPropertyChanged(nameof(ViewedImages));
+                OnPropertyChanged(nameof(ViewedImageItems));
                 OnPropertyChanged(nameof(HasViewedImages));
             }
         }
         public IReadOnlyList<ImageSource> ViewedImages => _viewedImagesCache ??= LoadImageSources(_viewedImagePaths, 160);
         public bool HasViewedImages => ViewedImages.Count > 0;
+
+        /// <summary>The screenshots with where each came from, so a click can open the full picture.</summary>
+        public IReadOnlyList<ViewedImageItem> ViewedImageItems
+        {
+            get
+            {
+                var items = new List<ViewedImageItem>();
+                foreach (string source in _viewedImagePaths)
+                {
+                    IReadOnlyList<ImageSource> thumb = LoadImageSources([source], 160);
+                    if (thumb.Count == 1)
+                        items.Add(new ViewedImageItem(thumb[0], source));
+                }
+                return items;
+            }
+        }
 
         public bool HasAttachedImages => AttachedImages.Count > 0;
 

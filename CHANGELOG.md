@@ -110,6 +110,9 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
   run ("Thought 2 times, Edited 1 file, Ran 3 commands") and opens to a row per step, each with an icon for its
   kind (thinking, command, file read, edit, search, web). Thinking rows open to that step's thinking, and the
   list can be opened and closed while the model works and after it finishes.
+- **Open the agent's screenshots up close and mark them up.** Click a screenshot in Workplace, or a "Took a
+  screenshot" step, to see it full size. The pencil under it gives a red, yellow and blue pen; once you have drawn,
+  Done attaches the marked-up picture to your message (remove it with its x).
 - **Axiom checks whether a free cloud model is up.** The model menus in both chats mark a model "down" or
   "unstable" when OpenRouter's own uptime figures show its provider failing, with the figures in the tooltip.
   Computer Use stops before it starts when its model is down, and Workplace warns before a run.

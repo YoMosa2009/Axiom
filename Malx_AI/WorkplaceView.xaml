@@ -1230,7 +1230,7 @@
                                                             ShimmerDurationSeconds="2"
                                                             TextTrimming="CharacterEllipsis"
                                                             Visibility="Collapsed"/>
-                                    <ItemsControl ItemsSource="{Binding ViewedImages}"
+                                    <ItemsControl ItemsSource="{Binding ViewedImageItems}"
                                                   Visibility="{Binding HasViewedImages, Converter={StaticResource BooleanToVisibilityConverter}}"
                                                   Margin="0,0,0,8">
                                         <ItemsControl.ItemTemplate>
@@ -1261,8 +1261,9 @@
                                                             </ControlTemplate.Triggers>
                                                         </ControlTemplate>
                                                     </Expander.Template>
-                                                    <Border Width="80" Height="80" CornerRadius="8" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" Background="{DynamicResource NotebookSurfaceBrush}" ClipToBounds="True">
-                                                        <Image Source="{Binding}" Stretch="Uniform" AutomationProperties.Name="Work screenshot"/>
+                                                    <Border Width="80" Height="80" CornerRadius="8" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" Background="{DynamicResource NotebookSurfaceBrush}" ClipToBounds="True"
+                                                            Cursor="Hand" ToolTip="Open the screenshot" Tag="{Binding Source}" MouseLeftButtonUp="ViewedScreenshot_MouseLeftButtonUp">
+                                                        <Image Source="{Binding Thumbnail}" Stretch="Uniform" AutomationProperties.Name="Work screenshot"/>
                                                     </Border>
                                                 </Expander>
                                             </DataTemplate>

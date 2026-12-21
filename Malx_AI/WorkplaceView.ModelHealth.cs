@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Controls;
 
 namespace Malx_AI
@@ -36,6 +37,35 @@ namespace Malx_AI
             using var output = new System.IO.MemoryStream();
             encoder.Save(output);
             return (output.ToArray(), "image/jpeg");
+        }
+
+        /// <summary>Opens a model's screenshot up close; a marked-up copy is attached to the message being written.</summary>
+        private void OpenScreenshotViewer(string source)
+        {
+            ScreenshotViewerWindow? viewer = ScreenshotViewerWindow.TryCreate(source, Window.GetWindow(this));
+            if (viewer == null)
+            {
+                AppendVisibleNotice("That screenshot is no longer available.");
+                return;
+            }
+            viewer.SaveFolder = System.IO.Path.Combine(AppDataPaths.ChatHistory, "PastedAttachments");
+            viewer.Attach = path =>
+            {
+                _recentlyAttachedWorkplaceDocuments.Add(System.IO.Path.GetFileName(path));
+                ProcessFilesAsync([path]);
+                LogActivity($"Marked-up screenshot attached: {System.IO.Path.GetFileName(path)}");
+                QueryInput.Focus();
+            };
+            viewer.Show();
+        }
+
+        private void ViewedScreenshot_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (sender is FrameworkElement { Tag: string source } && !string.IsNullOrWhiteSpace(source))
+            {
+                e.Handled = true;
+                OpenScreenshotViewer(source);
+            }
         }
 
         /// <summary>Marks free cloud models that are down or failing often in the model list.</summary>

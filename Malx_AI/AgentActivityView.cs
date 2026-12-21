@@ -25,6 +25,9 @@ namespace Malx_AI;
 /// </remarks>
 internal sealed class AgentActivityView : StackPanel
 {
+    /// <summary>A screenshot row was clicked; the Workplace opens the picture (file path) up close.</summary>
+    public static event Action<string>? ScreenshotOpenRequested;
+
     private static readonly Dictionary<string, bool> OpenState = new(StringComparer.Ordinal);
     private static readonly Queue<string> OpenOrder = new();
     private const int MaxRemembered = 400;
@@ -127,6 +130,28 @@ internal sealed class AgentActivityView : StackPanel
         var line = new StackPanel { Orientation = Orientation.Horizontal };
         line.Children.Add(Icon(row.Kind, row.Failed));
         line.Children.Add(text);
+
+        // A screenshot row opens the picture up close.
+        if (row.Kind == ActivityKind.Screenshot && !string.IsNullOrWhiteSpace(row.Detail) && ScreenshotOpenRequested != null)
+        {
+            string picture = row.Detail!;
+            var screenshotRow = new Border
+            {
+                Child = line,
+                Padding = new Thickness(0, 3, 0, 3),
+                Background = Brushes.Transparent,
+                Cursor = Cursors.Hand,
+                ToolTip = "Open the screenshot"
+            };
+            screenshotRow.MouseEnter += (_, _) => text.TextDecorations = TextDecorations.Underline;
+            screenshotRow.MouseLeave += (_, _) => text.TextDecorations = null;
+            screenshotRow.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                ScreenshotOpenRequested?.Invoke(picture);
+            };
+            return screenshotRow;
+        }
 
         if (row.Kind != ActivityKind.Thought || string.IsNullOrWhiteSpace(row.Detail))
             return new Border { Child = line, Padding = new Thickness(0, 3, 0, 3) };

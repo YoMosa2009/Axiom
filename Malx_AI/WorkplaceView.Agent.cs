@@ -706,7 +706,11 @@ namespace Malx_AI
             if (step.Result.Succeeded)
             {
                 string counts = AgentCardMarkup.LineCounts(step.Call);
-                return counts.Length == 0 ? $"✓ {action}" : $"✓ {action} {counts}";
+                string line = counts.Length == 0 ? $"✓ {action}" : $"✓ {action} {counts}";
+                // A screenshot row keeps the picture's file so it can be opened up close later.
+                return step.Call.Tool == AgentToolNames.TakeScreenshot
+                    ? AgentActivityRows.WithDetail(line, step.Result.ImagePath)
+                    : line;
             }
 
             string reason = (step.Result.Error ?? "failed").Split('\n')[0].Trim();
