@@ -23,6 +23,10 @@ namespace Malx_AI
     {
         private readonly List<(AgentRunJournal Journal, WorkplaceChatMessage Message)> _undoableRuns = new();
 
+        // Runs set aside because a later run wrote the same files, with the run that did. Undoing
+        // that later run puts their files back to how this run left them, so its Undo returns.
+        private readonly List<(AgentRunJournal Journal, WorkplaceChatMessage Message, AgentRunJournal Blocker)> _supersededRuns = new();
+
         /// <summary>The latest run that can still be undone (the bar's Undo button).</summary>
         private AgentRunJournal? _agentUndoJournal => _undoableRuns.Count == 0 ? null : _undoableRuns[^1].Journal;
         private WorkplaceChatMessage? _agentUndoMessage => _undoableRuns.Count == 0 ? null : _undoableRuns[^1].Message;
@@ -88,6 +92,8 @@ namespace Malx_AI
                     {
                         earlierMessage.CanUndoFileChanges = false;
                         _undoableRuns.RemoveAt(i);
+                        if (!earlier.IsUndone)
+                            _supersededRuns.Add((earlier, earlierMessage, journal));
                     }
                 }
                 _undoableRuns.Add((journal, message));
@@ -107,6 +113,7 @@ namespace Malx_AI
             foreach ((_, WorkplaceChatMessage message) in _undoableRuns)
                 message.CanUndoFileChanges = false;
             _undoableRuns.Clear();
+            _supersededRuns.Clear();
             if (Dispatcher.CheckAccess())
                 HideAgentUndoBar();
             else
@@ -148,6 +155,8 @@ namespace Malx_AI
             AgentUndoResult result = await Task.Run(journal.Undo);
             HideAgentUndoBar();
 
+            ReviveRunsSupersededBy(journal, result);
+
             string message = DescribeAgentUndo(result, latest);
             AppendVisibleNotice(message);
             LogActivity($"Agent Access: undo restored {result.Restored.Count}, removed {result.Removed.Count}, skipped {result.Skipped.Count}.");
@@ -164,6 +173,30 @@ namespace Malx_AI
             }
 
             RequestWorkspaceStateSave();
+        }
+
+        /// <summary>
+        /// After a run is undone cleanly, the runs it had set aside (it wrote their files) can be
+        /// undone again: their files are back to how they left them. Found testing cloud mode,
+        /// 2026-12-20: undoing the second of two runs left the first with no Undo.
+        /// </summary>
+        private void ReviveRunsSupersededBy(AgentRunJournal undone, AgentUndoResult result)
+        {
+            List<(AgentRunJournal Journal, WorkplaceChatMessage Message, AgentRunJournal Blocker)> blocked =
+                _supersededRuns.Where(run => ReferenceEquals(run.Blocker, undone)).ToList();
+            foreach (var run in blocked)
+                _supersededRuns.Remove(run);
+            // Files the undo had to leave alone were changed since; undoing an earlier run over them
+            // could overwrite someone's work, so those runs stay set aside.
+            if (result.Skipped.Count > 0)
+                return;
+            foreach (var run in blocked.OrderBy(run => _chatCards.IndexOf(run.Message)))
+            {
+                if (run.Journal.IsUndone || _undoableRuns.Any(other => AgentRunJournal.TouchedSameFiles(other.Journal, run.Journal)))
+                    continue;
+                _undoableRuns.Add((run.Journal, run.Message));
+                run.Message.CanUndoFileChanges = true;
+            }
         }
 
         private static string DescribeAgentUndo(AgentUndoResult result, bool latestRun = true)

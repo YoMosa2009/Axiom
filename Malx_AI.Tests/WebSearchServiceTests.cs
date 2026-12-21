@@ -72,6 +72,49 @@ public sealed class WebSearchServiceTests
         Assert.StartsWith("\"Harbor Lane Bakery\"", query);
     }
 
+    [Theory]
+    // Found testing cloud mode, 2026-12-20: ".NET" was dropped and the search was for
+    // "stable version overview", so it found nothing about .NET.
+    [InlineData("What is the latest stable version of .NET right now, and when was it released? Cite your source.", ".NET")]
+    [InlineData("Search the web: what is the latest stable version of .NET, and when was it released?", ".NET")]
+    [InlineData("what's new in C# 14?", "C#")]
+    [InlineData("is C++ 26 finalised yet", "C++")]
+    [InlineData("latest release of Node.js", "Node.js")]
+    public void FocusedQueryKeepsTechnologyNamesWithSymbols(string prompt, string name)
+    {
+        string query = new WebSearchService().BuildFocusedNormalChatQuery(prompt);
+
+        Assert.Contains(name, query, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void AnEngineThatHungIsSkippedForAFewMinutesUntilItAnswersAgain()
+    {
+        var cooldown = new SearchProviderCooldown();
+        var at = new DateTime(2026, 12, 20, 22, 20, 0, DateTimeKind.Utc);
+        cooldown.RecordTimedOut("SearchDuckDuckGoAsync", at);
+
+        Assert.True(cooldown.IsCoolingDown("SearchDuckDuckGoAsync", at.AddMinutes(1)));
+        Assert.False(cooldown.IsCoolingDown("SearchBingRssAsync", at.AddMinutes(1)));
+        Assert.False(cooldown.IsCoolingDown("SearchDuckDuckGoAsync", at + SearchProviderCooldown.CoolDownFor));
+
+        cooldown.RecordTimedOut("SearchDuckDuckGoAsync", at);
+        cooldown.RecordAnswered("SearchDuckDuckGoAsync");
+        Assert.False(cooldown.IsCoolingDown("SearchDuckDuckGoAsync", at.AddMinutes(1)));
+    }
+
+    [Fact]
+    public void FocusedQueryForAVersionQuestionKeepsWhatItIsAbout()
+    {
+        string query = new WebSearchService().BuildFocusedNormalChatQuery(
+            "What is the latest stable version of .NET right now, and when was it released? Cite your source.");
+
+        Assert.StartsWith(".NET", query);
+        Assert.Contains("latest", query, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("version", query, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("overview", query, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public void KeepQuotedPhrases_ChangesNothingWithoutQuotes()
     {

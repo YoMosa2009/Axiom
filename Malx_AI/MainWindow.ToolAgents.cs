@@ -858,9 +858,14 @@ namespace Malx_AI
                 _ = Dispatcher.InvokeAsync(Apply, System.Windows.Threading.DispatcherPriority.Background);
         }
 
-        private void NormalWebSearchToggle_Click(object sender, RoutedEventArgs e)
+        // Checked/Unchecked rather than Click: a screen reader or any UI Automation client toggles
+        // the button without a click, which used to flip the button but not the setting.
+        private void NormalWebSearchToggle_Changed(object sender, RoutedEventArgs e)
         {
-            _normalWebSearchEnabled = !_normalWebSearchEnabled;
+            bool enabled = (sender as System.Windows.Controls.Primitives.ToggleButton)?.IsChecked == true;
+            if (enabled == _normalWebSearchEnabled)
+                return;
+            _normalWebSearchEnabled = enabled;
 
             RefreshNormalWebToggleUi();
 

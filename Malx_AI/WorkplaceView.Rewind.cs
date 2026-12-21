@@ -119,6 +119,7 @@ namespace Malx_AI
                     run.Message.CanUndoFileChanges = false;
                     _undoableRuns.Remove(run);
                 }
+                _supersededRuns.RemoveAll(r => r.Journal.IsUndone || r.Blocker.IsUndone);
             }
 
             string prompt = message.Content ?? string.Empty;

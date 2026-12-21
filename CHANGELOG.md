@@ -91,6 +91,20 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
 
 ### Fixed
 
+- **Web search answers again when a search engine hangs.** DuckDuckGo stopped answering for a while, and Axiom
+  waited out its full time on every search, so questions came back with "no usable results". Axiom now goes with
+  the engines that answered and skips one that hangs for a few minutes.
+- **Web search keeps names like .NET, C# and C++.** They were dropped from the search, so "the latest version of
+  .NET" searched for something else.
+- **A reply says which model wrote it.** When the chosen cloud model is busy and another one answers, the reply now
+  says so, for example "Hepha 2.5 Coder · Edios 1.5 was busy".
+- **A new Workplace session keeps your model.** It used to start with no model chosen, and Send then did nothing;
+  now it keeps the model you were using, and Send without a model says to pick one.
+- **Undo comes back for an earlier run.** After you undo a later run that changed the same files, the earlier run
+  can be undone again.
+- **@ComputerUse says when the model can't see screenshots.** When the model's provider has just refused images,
+  Computer Use tells you before it starts instead of sending your screen and failing.
+- **The Web button in Chat works with screen readers.**
 - **A Workplace task that only planned now gets started.** Some models spent a whole step thinking (one spent
   7.5 minutes designing an app), ran out of room before taking any action, and then started the same plan again.
   Now a step that ends with only thinking hands the model back where its thinking ended, and it is told to treat

@@ -116,6 +116,16 @@ namespace Malx_AI
                     FinishComputerUseRunUi();
                     return;
                 }
+                // Up-time can look fine while the provider refuses every image (the screenshot);
+                // don't send the user's screen into a failure seen minutes ago.
+                if (_openRouterChatService.TryGetRecentImageFailure(GetEffectiveCouncilModelId(), out string imageFailure))
+                {
+                    AppendVisibleNotice($"{WorkplaceCloudRoleDisplayName} can't look at screenshots right now"
+                        + (imageFailure.Length > 0 ? $" ({imageFailure})" : string.Empty)
+                        + ". Computer Use needs that, so it would fail. Choose another model that reads images, or try again in a few minutes.");
+                    FinishComputerUseRunUi();
+                    return;
+                }
             }
 
             Window? host = Window.GetWindow(this);

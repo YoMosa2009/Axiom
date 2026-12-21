@@ -30,7 +30,8 @@ namespace Malx_AI
         private static readonly TimeSpan ProviderDeadline = TimeSpan.FromSeconds(7);
         private static readonly TimeSpan EvidenceDeadline = TimeSpan.FromSeconds(6);
         private static readonly TimeSpan CurrentEvidenceDeadline = TimeSpan.FromSeconds(9);
-        private static readonly Regex TokenRegex = new(@"[A-Za-z0-9][A-Za-z0-9\.\+#_-]*", RegexOptions.Compiled);
+        // A leading dot is kept when a letter follows, so ".NET" stays ".NET" rather than "NET".
+        private static readonly Regex TokenRegex = new(@"(?:\.(?=[A-Za-z]))?[A-Za-z0-9][A-Za-z0-9\.\+#_-]*", RegexOptions.Compiled);
         private static readonly Regex QuotedPhraseRegex = new("\"(?<value>[^\"]{3,80})\"|'(?<value>[^']{3,80})'", RegexOptions.Compiled);
         private static readonly Regex WhitespaceRegex = new(@"\s+", RegexOptions.Compiled);
         private static readonly HttpClient Http = CreateHttpClient();
@@ -180,7 +181,55 @@ namespace Malx_AI
             if (string.IsNullOrWhiteSpace(normalizedPrompt))
                 return string.Empty;
 
-            return KeepQuotedPhrases(normalizedPrompt, BuildFocusedNormalChatQueryCore(normalizedPrompt));
+            return KeepQuotedPhrases(normalizedPrompt, KeepNamedTerms(normalizedPrompt, BuildFocusedNormalChatQueryCore(normalizedPrompt)));
+        }
+
+        // Names written with symbols (.NET, C#, C++, Node.js, ASP.NET) and the version that follows
+        // them. The phrase patterns stop at "." and the keyword pass reads words only, so
+        // "latest stable version of .NET" was searched as "stable version overview" and
+        // "what's new in C# 14" as "in" (found testing cloud mode, 2026-12-20).
+        private static readonly Regex NamedTermPattern = new(
+            @"(?<![\w.#+])(?:\.[A-Za-z][A-Za-z0-9]*|[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)+|[A-Za-z]{1,3}(?:#|\+\+))(?:\s+v?\d+(?:\.\d+)*)?(?![\w])",
+            RegexOptions.Compiled);
+
+        internal static string KeepNamedTerms(string prompt, string query)
+        {
+            query ??= string.Empty;
+            if (string.IsNullOrWhiteSpace(prompt))
+                return query;
+
+            var terms = NamedTermPattern.Matches(prompt)
+                .Select(m => m.Value.Trim())
+                // A file name or address ("report.pdf", "example.com") is kept by the usual path.
+                .Where(t => !Regex.IsMatch(t, @"\w\.(?:com|org|net|io|dev|ai|pdf|txt|md|json|csv|png|jpg)$", RegexOptions.IgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(3)
+                .ToList();
+            if (terms.Count == 0)
+                return query;
+
+            // A query that is only filler words left over ("in", "is finalised yet") is replaced.
+            string[] words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            bool onlyFiller = words.Length == 0 || words.All(w => TopicShiftStopWords.Contains(w.Trim('"')) || w.Length <= 2);
+            string rest = onlyFiller ? string.Empty : query;
+            // The names lead the query, so "stable version .NET" doesn't read as a company called
+            // Stable (it did, 2026-12-20), and a "latest" the question asked for is kept.
+            foreach (string term in terms)
+                rest = Regex.Replace(rest, @"(?<![\w.#+])" + Regex.Escape(term) + @"(?![\w#+])", " ", RegexOptions.IgnoreCase);
+            rest = Regex.Replace(rest, @"\s+", " ").Trim();
+            if (Regex.IsMatch(prompt, @"\b(?:latest|newest|current)\b", RegexOptions.IgnoreCase)
+                && !Regex.IsMatch(rest, @"\b(?:latest|newest|current)\b", RegexOptions.IgnoreCase))
+                rest = ("latest " + rest).Trim();
+            if (onlyFiller)
+            {
+                // Keep the meaningful words of the question around the names.
+                rest = string.Join(' ', Regex.Matches(prompt, @"[A-Za-z][A-Za-z']+")
+                    .Select(m => m.Value)
+                    .Where(w => w.Length > 2 && !TopicShiftStopWords.Contains(w))
+                    .Where(w => !terms.Any(t => t.Contains(w, StringComparison.OrdinalIgnoreCase)))
+                    .Take(6));
+            }
+            return (string.Join(' ', terms) + " " + rest).Trim();
         }
 
         // A phrase the user put in quotes is usually an exact name (a person, product or title).
@@ -476,16 +525,46 @@ namespace Malx_AI
 
             providers.Add(SearchBingRssAsync);
 
+            // A search engine that just hung is skipped for a few minutes, unless every one has.
+            DateTime now = DateTime.UtcNow;
+            List<Func<string, CancellationToken, Task<List<SearchResult>>>> ready = providers
+                .Where(provider => !SlowProviders.IsCoolingDown(provider.Method.Name, now))
+                .ToList();
+            if (ready.Count > 0)
+                providers = ready;
+
             Task<List<SearchResult>>[] tasks = providers
                 .Select(provider => RunTimedProviderAsync(provider, query, token))
                 .ToArray();
 
-            List<SearchResult>[] providerResults = await Task.WhenAll(tasks).ConfigureAwait(false);
-            return providerResults
-                .SelectMany(results => results)
+            // Once one engine has answered, the others get a short grace instead of their full
+            // deadline. On 2026-12-20 DuckDuckGo hung on every request while Bing answered in
+            // 0.4 s; waiting the full 7 s per round used up the whole search time, so a question
+            // about .NET came back "no usable results".
+            var pending = new List<Task<List<SearchResult>>>(tasks);
+            while (pending.Count > 0)
+            {
+                Task<List<SearchResult>> finished = await Task.WhenAny(pending).ConfigureAwait(false);
+                pending.Remove(finished);
+                if (finished.IsCompletedSuccessfully && finished.Result.Count > 0 && pending.Count > 0)
+                {
+                    await Task.WhenAny(Task.WhenAll(pending), Task.Delay(ProviderGrace, token)).ConfigureAwait(false);
+                    break;
+                }
+            }
+            token.ThrowIfCancellationRequested();
+
+            // Provider order is kept so ranking tie-breaks stay stable; engines still running
+            // finish (or time out) in the background and are dropped.
+            return tasks
+                .Where(task => task.IsCompletedSuccessfully)
+                .SelectMany(task => task.Result)
                 .Take(MaxResultsPerQuery)
                 .ToList();
         }
+
+        private static readonly TimeSpan ProviderGrace = TimeSpan.FromSeconds(1.5);
+        internal static readonly SearchProviderCooldown SlowProviders = new();
 
         private async Task<List<SearchResult>> FetchExtractedPageResultsAsync(IReadOnlyList<SearchResult> results, SearchIntent intent, CancellationToken token)
         {
@@ -515,11 +594,18 @@ namespace Malx_AI
             try
             {
                 List<SearchResult> results = await provider(query, timeoutTokenSource.Token).ConfigureAwait(false);
+                SlowProviders.RecordAnswered(provider.Method.Name);
                 return results.Take(MaxResultsPerQuery).ToList();
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                throw;
+                // Nobody waits for this task once the search has moved on: return, don't throw.
+                return new List<SearchResult>();
+            }
+            catch (OperationCanceledException)
+            {
+                SlowProviders.RecordTimedOut(provider.Method.Name, DateTime.UtcNow);
+                return new List<SearchResult>();
             }
             catch
             {
@@ -994,7 +1080,7 @@ namespace Malx_AI
             string target = string.Empty;
 
             Match infoAbout = Regex.Match(normalized,
-                @"\b(?:latest|current|recent|new|newest|updated)?\s*(?:information|info|details|updates?|news|articles?|reports?)\s+(?:about|on|regarding|for)\s+(?<subject>[^?.,;]{2,160})",
+                @"\b(?:latest|current|recent|new|newest|updated)?\s*(?:information|info|details|updates?|news|articles?|reports?)\s+(?:about|on|regarding|for)\s+(?<subject>(?:[^?.,;]|\.(?=\w)){2,160})",
                 RegexOptions.IgnoreCase);
             if (infoAbout.Success)
             {
@@ -1005,7 +1091,7 @@ namespace Malx_AI
             if (string.IsNullOrWhiteSpace(subject))
             {
                 Match latestOn = Regex.Match(normalized,
-                    @"\b(?:what'?s\s+)?(?:the\s+)?(?:latest|current|recent|newest)\s+(?:on|about|regarding|for)\s+(?<subject>[^?.,;]{2,160})",
+                    @"\b(?:what'?s\s+)?(?:the\s+)?(?:latest|current|recent|newest)\s+(?:on|about|regarding|for)\s+(?<subject>(?:[^?.,;]|\.(?=\w)){2,160})",
                     RegexOptions.IgnoreCase);
                 if (latestOn.Success)
                 {
@@ -1015,7 +1101,7 @@ namespace Malx_AI
             }
 
             Match doesTo = Regex.Match(normalized,
-                @"\bwhat\s+(?:does|do|did)\s+(?<subject>.+?)\s+(?<relation>do(?:es)?\s+to|do\s+for|mean\s+for|cause\s+in|cause\s+to)\s+(?<target>[^?.,;]{2,120})",
+                @"\bwhat\s+(?:does|do|did)\s+(?<subject>.+?)\s+(?<relation>do(?:es)?\s+to|do\s+for|mean\s+for|cause\s+in|cause\s+to)\s+(?<target>(?:[^?.,;]|\.(?=\w)){2,120})",
                 RegexOptions.IgnoreCase);
             if (string.IsNullOrWhiteSpace(subject) && doesTo.Success)
             {
@@ -1027,7 +1113,7 @@ namespace Malx_AI
             if (string.IsNullOrWhiteSpace(subject))
             {
                 Match affect = Regex.Match(normalized,
-                    @"\b(?:what|how)\s+(?:does|do|did|can|could|would|will)\s+(?<subject>.+?)\s+(?<relation>affect|impact|change|influence|interact\s+with|work\s+with|react\s+with|relate\s+to)\s+(?<target>[^?.,;]{2,120})",
+                    @"\b(?:what|how)\s+(?:does|do|did|can|could|would|will)\s+(?<subject>.+?)\s+(?<relation>affect|impact|change|influence|interact\s+with|work\s+with|react\s+with|relate\s+to)\s+(?<target>(?:[^?.,;]|\.(?=\w)){2,120})",
                     RegexOptions.IgnoreCase);
                 if (affect.Success)
                 {
@@ -1040,7 +1126,7 @@ namespace Malx_AI
             if (string.IsNullOrWhiteSpace(subject))
             {
                 Match explainRelation = Regex.Match(normalized,
-                    @"\b(?:explain|describe)\s+(?:the\s+)?(?<relation>relationship|relation|connection|interaction|effect|impact)\s+(?:between|of)\s+(?<subject>.+?)\s+(?:and|on|to|with)\s+(?<target>[^?.,;]{2,120})",
+                    @"\b(?:explain|describe)\s+(?:the\s+)?(?<relation>relationship|relation|connection|interaction|effect|impact)\s+(?:between|of)\s+(?<subject>.+?)\s+(?:and|on|to|with)\s+(?<target>(?:[^?.,;]|\.(?=\w)){2,120})",
                     RegexOptions.IgnoreCase);
                 if (explainRelation.Success)
                 {
@@ -1053,12 +1139,15 @@ namespace Malx_AI
             if (string.IsNullOrWhiteSpace(subject))
             {
                 Match definition = Regex.Match(normalized,
-                    @"\b(?:what\s+(?:is|are|was|were)|define|explain|describe)\s+(?<subject>[^?.,;]{2,140})",
+                    @"\b(?:what\s+(?:is|are|was|were)|define|explain|describe)\s+(?<subject>(?:[^?.,;]|\.(?=\w)){2,140})",
                     RegexOptions.IgnoreCase);
                 if (definition.Success)
                 {
                     subject = CleanFocusPhrase(definition.Groups["subject"].Value);
-                    relation = "overview";
+                    // "What is the latest version of X" asks for a fact, not an overview of X.
+                    relation = Regex.IsMatch(subject, @"\b(?:latest|current|newest|version|release|price|cost|date|population|score)\b", RegexOptions.IgnoreCase)
+                        ? string.Empty
+                        : "overview";
                 }
             }
 
@@ -1092,7 +1181,7 @@ namespace Malx_AI
                 return string.Empty;
 
             cleaned = Regex.Replace(cleaned,
-                @"\b(?:in general|generally|exactly|actually|basically|overall|main focus|the main focus|my prompt|this prompt|this question|the question)\b",
+                @"\b(?:in general|generally|exactly|actually|basically|overall|right now|main focus|the main focus|my prompt|this prompt|this question|the question)\b",
                 " ",
                 RegexOptions.IgnoreCase);
             cleaned = Regex.Replace(cleaned, @"^(?:the|a|an|about|of|to|for|on|with)\s+", string.Empty, RegexOptions.IgnoreCase);
@@ -3145,6 +3234,36 @@ namespace Malx_AI
         private static string BuildCacheKey(string scope, string query)
         {
             return CacheVersionPrefix + CacheGenerationPrefix + scope + query;
+        }
+    }
+
+    /// <summary>
+    /// Search engines that hung (ran out their whole deadline) are left out for a few minutes, so
+    /// one stuck engine doesn't cost every search its full wait.
+    /// </summary>
+    internal sealed class SearchProviderCooldown
+    {
+        public static readonly TimeSpan CoolDownFor = TimeSpan.FromMinutes(3);
+
+        private readonly Dictionary<string, DateTime> _timedOut = new(StringComparer.Ordinal);
+        private readonly object _gate = new();
+
+        public void RecordTimedOut(string provider, DateTime nowUtc)
+        {
+            lock (_gate)
+                _timedOut[provider] = nowUtc;
+        }
+
+        public void RecordAnswered(string provider)
+        {
+            lock (_gate)
+                _timedOut.Remove(provider);
+        }
+
+        public bool IsCoolingDown(string provider, DateTime nowUtc)
+        {
+            lock (_gate)
+                return _timedOut.TryGetValue(provider, out DateTime at) && nowUtc - at < CoolDownFor;
         }
     }
 }

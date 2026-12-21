@@ -103,4 +103,54 @@ namespace Malx_AI
                 ? value.GetDouble()
                 : null;
     }
+
+    /// <summary>
+    /// Remembers, for a few minutes, that a model's provider refused requests carrying images.
+    /// Uptime figures can't show it: on 2026-12-20 Nvidia's free endpoints answered text at 97%
+    /// uptime while every image request got 503 "content safety screening is temporarily
+    /// unavailable", so Computer Use on Hepha sent the user's screen and failed each time.
+    /// A later image request that works clears it.
+    /// </summary>
+    public sealed class ImageInputFailureMemory
+    {
+        public static readonly TimeSpan HoldFor = TimeSpan.FromMinutes(10);
+
+        private readonly Dictionary<string, (DateTime Utc, string Reason)> _failures = new(StringComparer.OrdinalIgnoreCase);
+        private readonly object _gate = new();
+
+        public void RecordFailure(string modelId, string reason, DateTime nowUtc)
+        {
+            if (string.IsNullOrWhiteSpace(modelId))
+                return;
+            lock (_gate)
+                _failures[modelId.Trim()] = (nowUtc, (reason ?? string.Empty).Trim());
+        }
+
+        public void RecordSuccess(string modelId)
+        {
+            if (string.IsNullOrWhiteSpace(modelId))
+                return;
+            lock (_gate)
+                _failures.Remove(modelId.Trim());
+        }
+
+        public bool TryGetRecentFailure(string modelId, DateTime nowUtc, out string reason)
+        {
+            reason = string.Empty;
+            if (string.IsNullOrWhiteSpace(modelId))
+                return false;
+            lock (_gate)
+            {
+                if (!_failures.TryGetValue(modelId.Trim(), out var failure))
+                    return false;
+                if (nowUtc - failure.Utc > HoldFor)
+                {
+                    _failures.Remove(modelId.Trim());
+                    return false;
+                }
+                reason = failure.Reason;
+                return true;
+            }
+        }
+    }
 }

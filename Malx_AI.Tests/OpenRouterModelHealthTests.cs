@@ -45,4 +45,28 @@ public sealed class OpenRouterModelHealthTests
         Assert.False(OpenRouterModelHealth.Parse(null).IsDown);
         Assert.Equal(string.Empty, OpenRouterModelHealth.Unknown.Describe());
     }
+
+    [Fact]
+    public void AnImageFailureIsRememberedForAFewMinutesThenForgotten()
+    {
+        var memory = new ImageInputFailureMemory();
+        var at = new DateTime(2026, 12, 20, 21, 0, 0, DateTimeKind.Utc);
+        memory.RecordFailure("hepha-2.5-coder", "Nvidia: content safety screening is temporarily unavailable", at);
+
+        Assert.True(memory.TryGetRecentFailure("Hepha-2.5-Coder", at.AddMinutes(3), out string reason));
+        Assert.Contains("content safety", reason);
+        Assert.False(memory.TryGetRecentFailure("edios-1.5", at.AddMinutes(3), out _));
+        Assert.False(memory.TryGetRecentFailure("hepha-2.5-coder", at + ImageInputFailureMemory.HoldFor + TimeSpan.FromSeconds(1), out _));
+    }
+
+    [Fact]
+    public void AnImageRequestThatWorksClearsTheFailure()
+    {
+        var memory = new ImageInputFailureMemory();
+        var at = new DateTime(2026, 12, 20, 21, 0, 0, DateTimeKind.Utc);
+        memory.RecordFailure("hepha-2.5-coder", "x", at);
+        memory.RecordSuccess("hepha-2.5-coder");
+
+        Assert.False(memory.TryGetRecentFailure("hepha-2.5-coder", at.AddMinutes(1), out _));
+    }
 }

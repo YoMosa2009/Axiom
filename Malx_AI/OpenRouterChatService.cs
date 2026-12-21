@@ -1596,6 +1596,7 @@ namespace Malx_AI
                     if (finalStatusCode == HttpStatusCode.TooManyRequests)
                         throw new OpenRouterRateLimitedException(displayModelLabel, ParseRetryAfterSeconds(null, responseBody));
 
+                    NoteImageRequestFailed(requestedModelProfile, messages, responseBody);
                     throw new InvalidOperationException(ContainsIgnoredProvidersMessage(responseBody)
                         ? $"OpenRouter cannot route {displayModelLabel} because your account is ignoring all available providers for this model. Open OpenRouter Settings > Privacy and remove provider ignores for this model, then try again."
                         : ProviderUnavailableMessage(displayModelLabel, responseBody, messages.Any(m => m.ImageDataUrls?.Count > 0)));
@@ -1632,6 +1633,7 @@ namespace Malx_AI
                     if (firstChoice.TryGetProperty("message", out JsonElement message))
                     {
                         SetDetectedModel(requestedModelProfile.AliasId, requestedModelProfile.AliasLabel);
+                        NoteImageRequestWorked(requestedModelProfile, messages);
                         return new OpenRouterChatResponse(
                             ExtractMessageContent(message),
                             ExtractReasoningContent(firstChoice, message),
@@ -1845,6 +1847,7 @@ namespace Malx_AI
                     if (response.StatusCode == HttpStatusCode.TooManyRequests)
                         throw new OpenRouterRateLimitedException(displayModelLabel, ParseRetryAfterSeconds(response, retryBody));
 
+                    NoteImageRequestFailed(requestedModelProfile, messages, retryBody);
                     throw new InvalidOperationException(ContainsIgnoredProvidersMessage(retryBody)
                         ? $"OpenRouter cannot route {displayModelLabel} because your account is ignoring all available providers for this model. Open OpenRouter Settings > Privacy and remove provider ignores for this model, then try again."
                         : ProviderUnavailableMessage(displayModelLabel, retryBody, messages.Any(m => m.ImageDataUrls?.Count > 0)));
@@ -2213,6 +2216,7 @@ namespace Malx_AI
                     usage = usage with { Timings = serverTimings };
                 RecordTokenUsage(usage, estimatedPromptTokens);
                 SetDetectedModel(requestedModelProfile.AliasId, requestedModelProfile.AliasLabel);
+                NoteImageRequestWorked(requestedModelProfile, messages);
                 return new OpenRouterChatResponse(
                     textBuilder.ToString(),
                     reasoningBuilder.ToString(),
@@ -3226,6 +3230,28 @@ namespace Malx_AI
         /// list (no key, no quota). Unknown for Hybrid Local, the subscription, and on any failure;
         /// remembered for a few minutes.
         /// </summary>
+        private static readonly ImageInputFailureMemory ImageInputFailures = new();
+
+        /// <summary>True when this model's provider refused a request with images in the last few minutes.</summary>
+        public bool TryGetRecentImageFailure(string modelId, out string reason)
+        {
+            reason = string.Empty;
+            OpenRouterModelProfile? profile = FindModelProfile((modelId ?? string.Empty).Trim());
+            return profile != null && ImageInputFailures.TryGetRecentFailure(profile.AliasId, DateTime.UtcNow, out reason);
+        }
+
+        private static void NoteImageRequestFailed(OpenRouterModelProfile profile, IReadOnlyList<OpenRouterMessage> messages, string? body)
+        {
+            if (messages.Any(m => m.ImageDataUrls?.Count > 0))
+                ImageInputFailures.RecordFailure(profile.AliasId, ProviderErrorReason(body), DateTime.UtcNow);
+        }
+
+        private static void NoteImageRequestWorked(OpenRouterModelProfile profile, IReadOnlyList<OpenRouterMessage> messages)
+        {
+            if (messages.Any(m => m.ImageDataUrls?.Count > 0))
+                ImageInputFailures.RecordSuccess(profile.AliasId);
+        }
+
         public async Task<OpenRouterModelHealth> GetModelHealthAsync(string modelId, CancellationToken cancellationToken = default)
         {
             OpenRouterModelProfile? profile = FindModelProfile((modelId ?? string.Empty).Trim());

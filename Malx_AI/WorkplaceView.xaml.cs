@@ -2466,6 +2466,11 @@ namespace Malx_AI
 
         public void ResetWorkspaceSession()
         {
+            // A new session keeps the model the user was using. It used to drop back to "no
+            // model" whenever there was no Axiom subscription, so the first Send did nothing
+            // (found testing cloud mode, 2026-12-20).
+            bool keepCloud = _isCloudModeEnabled;
+            bool keepHybrid = _isHybridLocalCouncilSelected;
             ClearComputerUseContext();
             string oldProjectKnowledgeBaseId = _projectKnowledgeBaseId;
             ResetWorkspaceTransientState(clearSessionCollections: true, resetCanvas: true);
@@ -2489,6 +2494,15 @@ namespace Malx_AI
             _isCloudModeEnabled = _openRouterChatService.HasValidManagedEndpoint;
             if (_openRouterChatService.HasValidManagedEndpoint && !_openRouterChatService.HasValidKey)
                 _selectedWorkplaceCloudModelId = OpenRouterChatService.AxiomManagedModelId;
+            if (keepHybrid && _openRouterChatService.HasValidCustomEndpoint)
+            {
+                _isCloudModeEnabled = true;
+                _isHybridLocalCouncilSelected = true;
+            }
+            else if (keepCloud && !keepHybrid && _openRouterChatService.HasValidCloudCredential)
+            {
+                _isCloudModeEnabled = true;
+            }
             _isSingleModelMode = true;
             _connectedWorkspace = new ConnectedWorkspaceState();
             _hasPendingCodebaseChanges = false;
@@ -11919,7 +11933,9 @@ namespace Malx_AI
                   || !string.IsNullOrWhiteSpace(_council[CouncilRole.Critic].ModelPath);
             if (!hasRequiredLocalModel && !_isCloudModeEnabled)
             {
-                AppendChat("error", _isSingleModelMode ? "Load a single model first." : "Load at least one council model.");
+                // A visible line: an "error" one only reaches the notification bell, so Send
+                // looked like it did nothing.
+                AppendVisibleNotice("Choose a model first: pick a cloud, Hybrid Local or local model in the model menu at the top.");
                 return;
             }
 
@@ -11930,7 +11946,7 @@ namespace Malx_AI
                     LoadCustomEndpointForWorkplace();
                     if (!_openRouterChatService.HasValidCustomEndpoint)
                     {
-                        AppendChat("error", "Hybrid Local needs a custom endpoint configured in Settings.");
+                        AppendVisibleNotice("Hybrid Local needs a custom endpoint configured in Settings.");
                         _isProcessing = false;
                         ReportAgentActivity(null);
                         SendButton.IsEnabled = true;
@@ -11944,7 +11960,7 @@ namespace Malx_AI
                     LoadManagedEndpointForWorkplace();
                     if (!_openRouterChatService.HasValidCloudCredential)
                     {
-                        AppendChat("error", "Workplace cloud mode needs an Axiom subscription or a valid OpenRouter API key in Settings.");
+                        AppendVisibleNotice("Workplace cloud mode needs an Axiom subscription or a valid OpenRouter API key in Settings.");
                         return;
                     }
 

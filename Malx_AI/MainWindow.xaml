@@ -2126,7 +2126,7 @@
                                                     Style="{StaticResource ChatInputToggleButtonStyle}" ToolTip="Thinking mode disabled" Visibility="Collapsed">
                                                 <TextBlock Text="Think" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                             </Button>
-                                            <ToggleButton x:Name="NormalWebSearchToggleButton" Margin="0,0,6,0" Click="NormalWebSearchToggle_Click"
+                                            <ToggleButton x:Name="NormalWebSearchToggleButton" Margin="0,0,6,0" Checked="NormalWebSearchToggle_Changed" Unchecked="NormalWebSearchToggle_Changed"
                                                           Style="{StaticResource ChatComposerToggleStyle}" ToolTip="Normal chat web search enabled"
                                                           AutomationProperties.Name="Web search">
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">

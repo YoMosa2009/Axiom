@@ -117,7 +117,26 @@ namespace Malx_AI
         }
 
         public DateTime Timestamp { get; set; }
-        public string ModelLabel { get; set; } = "";
+
+        // Notifies: the label is set again when the reply finishes, to name the model that
+        // actually answered (a stand-in when the chosen one was busy).
+        private string _modelLabel = "";
+        public string ModelLabel
+        {
+            get => _modelLabel;
+            set
+            {
+                if (InvokeOnUiThreadIfRequired(() => ModelLabel = value))
+                    return;
+
+                string normalized = value ?? string.Empty;
+                if (_modelLabel != normalized)
+                {
+                    _modelLabel = normalized;
+                    OnPropertyChanged();
+                }
+            }
+        }
 
         /// <summary>
         /// Set when this reply's deliverable was rendered into Project Canvas: the conversational

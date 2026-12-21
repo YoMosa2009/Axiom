@@ -772,6 +772,22 @@ namespace Malx_AI
             OpenRouterKeyStatusText.Visibility = Visibility.Visible;
         }
 
+        /// <summary>
+        /// The model that actually wrote the reply. Normal Chat may fall back to another model when
+        /// the chosen one is rate-limited; the reply said "Edios 1.5" although Hepha wrote it
+        /// (found testing cloud mode, 2026-12-20).
+        /// </summary>
+        private string AnsweringModelLabel()
+        {
+            string chosen = _openRouterChatService.ResolveModelLabel(_selectedOpenRouterModelId);
+            string served = _openRouterChatService.DetectedModelLabel;
+            if (_openRouterChatService.IsCustomEndpointModel(_selectedOpenRouterModelId)
+                || string.IsNullOrWhiteSpace(served)
+                || string.Equals(served, chosen, StringComparison.OrdinalIgnoreCase))
+                return chosen;
+            return $"{served} · {chosen} was busy";
+        }
+
         private void UpdateOpenRouterDetectedModelUi()
         {
             string selectedLabel = _openRouterChatService.ResolveModelLabel(_selectedOpenRouterModelId);
@@ -1983,7 +1999,7 @@ namespace Malx_AI
                 _currentStreamingMessage.IsThinkingExpanded = false;
                 _currentStreamingMessage.IsStreaming = false;
                 _currentStreamingMessage.PreferPlainTextRendering = false;
-                _currentStreamingMessage.ModelLabel = _openRouterChatService.ResolveModelLabel(_selectedOpenRouterModelId);
+                _currentStreamingMessage.ModelLabel = AnsweringModelLabel();
                 _currentStreamingMessage.CloudPromptTokens = usage?.PromptTokens ?? 0;
                 _currentStreamingMessage.CloudCompletionTokens = usage?.CompletionTokens ?? 0;
                 _currentStreamingMessage.CloudTotalTokens = usage?.TotalTokens ?? 0;
