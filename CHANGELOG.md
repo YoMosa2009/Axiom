@@ -124,7 +124,8 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
   app actions. Skills that do not fit in the prompt can be read with a new use_skill tool in Normal Chat.
   Workplace Single Model now gets the Skills themselves, not just their names. Smaller models are unchanged.
 - **A narrower Project Canvas beside Normal Chat.** The side panel takes about 30% of the chat (at most 460 px)
-  instead of 40% (up to 640 px), with slimmer edges. Its Preview button and the Copy source / Save row are gone:
+  instead of 40% (up to 640 px). In both chats the canvas has no boxes or tinted edge any more, only a thin line in
+  the theme's border colour between it and the chat. Its Preview button and the Copy source / Save row are gone:
   Source switches between the source and the preview, and right-clicking the header copies or saves.
   Expand still gives it most of the window.
 - **Screenshots no longer slow down the next step on Hybrid Local.** Each new screenshot used to make Axiom

@@ -1446,7 +1446,9 @@
         <!-- ═══════════════════════════════════════════ -->
         <!-- RIGHT SIDEBAR — Diff / Context & Env / Canvas -->
         <!-- ═══════════════════════════════════════════ -->
-        <Border x:Name="ProjectCanvasPane" Grid.Column="2" MaxWidth="620" Width="360" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1,0,0,0" Padding="12">
+        <!-- Owner, 2026-12-20: no boxes or tinted strip; one thin theme-coloured line separates
+             the canvas from the chat. -->
+        <Border x:Name="ProjectCanvasPane" Grid.Column="2" MaxWidth="620" Width="360" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1,0,0,0" Padding="0">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -1454,7 +1456,7 @@
                 </Grid.RowDefinitions>
 
                 <!-- Output identity and actions. Sidebar mode buttons live in the Workplace header. -->
-                <Border x:Name="RightSidebarHeaderBorder" Grid.Row="0" Margin="2,1,2,10">
+                <Border x:Name="RightSidebarHeaderBorder" Grid.Row="0" Margin="12,10,8,8">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -1541,7 +1543,7 @@
                 <!-- Right Sidebar Content Views -->
                 <Grid Grid.Row="1">
                     <!-- VIEW A: Context & Environment + Background Tasks (Images 3 & 4) -->
-                    <ScrollViewer x:Name="ContextEnvironmentPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">                        <ScrollViewer.Resources>
+                    <ScrollViewer x:Name="ContextEnvironmentPanel" Margin="12,0,12,12" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">                        <ScrollViewer.Resources>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
                                 <Setter Property="FontFamily" Value="{DynamicResource AppUiFont}"/>
                                 <Setter Property="FontSize" Value="13"/>
@@ -1643,7 +1645,7 @@
                     </ScrollViewer>
 
                     <!-- VIEW B & C: Diff Viewer & Code/Preview Canvas -->
-                    <Border x:Name="CodeOutputPanel" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" CornerRadius="10" ClipToBounds="True">
+                    <Border x:Name="CodeOutputPanel" Background="{DynamicResource NotebookBackgroundBrush}" BorderThickness="0" ClipToBounds="True">
                         <Grid>
                             <ScrollViewer x:Name="CanvasEmptyState" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" VerticalAlignment="Center">
                                 <StackPanel Margin="19,54" MaxWidth="260">
