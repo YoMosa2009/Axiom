@@ -111,6 +111,9 @@ namespace Malx_AI
             pencilContent.Children.Add(drawLabel);
             _pencilButton = new Button
             {
+                // The shared button style fixes Width at 24, which squeezed "pencil + Draw" to a dot.
+                Width = double.NaN,
+                MinWidth = 32,
                 Height = 32,
                 Padding = new Thickness(10, 0, 12, 0),
                 ToolTip = "Draw on the screenshot",
@@ -269,6 +272,8 @@ namespace Malx_AI
                 Margin = new Thickness(0, 0, 4, 0),
                 ToolTip = name + " pen",
                 Content = PencilIcon(new SolidColorBrush(color)),
+                Tag = color,
+                BorderThickness = new Thickness(1.5),
                 Cursor = Cursors.Hand
             };
             button.SetResourceReference(StyleProperty, "PanelToggleButtonStyle");
@@ -340,28 +345,33 @@ namespace Malx_AI
             _ink.EditingMode = InkCanvasEditingMode.Ink;
             _ink.Cursor = Cursors.Pen;
             foreach (UIElement child in _penRow.Children)
-                if (child is Button pen && pen.Content is Path icon)
-                    pen.Opacity = icon.Stroke is SolidColorBrush b && b.Color == color ? 1 : 0.55;
+                if (child is Button { Tag: Color penColor } pen)
+                {
+                    bool chosen = penColor == color;
+                    pen.Opacity = chosen ? 1 : 0.6;
+                    pen.BorderBrush = chosen ? new SolidColorBrush(penColor) : null;
+                }
         }
 
         /// <summary>A pencil drawn in strokes; theme-coloured when <paramref name="brush"/> is null.</summary>
-        private static Path PencilIcon(Brush? brush)
+        /// <summary>
+        /// Windows' own pencil ("Edit" in Segoe Fluent Icons / MDL2), so it reads as a pencil at any
+        /// size; theme-coloured when <paramref name="brush"/> is null.
+        /// </summary>
+        private static TextBlock PencilIcon(Brush? brush)
         {
-            var icon = new Path
+            var icon = new TextBlock
             {
-                Data = Geometry.Parse("M3,21 L3.5,17 L16.5,4 A2.1,2.1 0 0 1 19.5,7 L6.5,20 Z M14.5,6 L17.5,9"),
-                Width = 15,
-                Height = 15,
-                Stretch = Stretch.Uniform,
-                StrokeThickness = 1.8,
-                StrokeLineJoin = PenLineJoin.Round,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round
+                Text = "\uE70F",
+                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontSize = 16,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
             };
             if (brush != null)
-                icon.Stroke = brush;
+                icon.Foreground = brush;
             else
-                icon.SetResourceReference(Shape.StrokeProperty, "NotebookTextBrush");
+                icon.SetResourceReference(TextBlock.ForegroundProperty, "NotebookTextBrush");
             return icon;
         }
 
