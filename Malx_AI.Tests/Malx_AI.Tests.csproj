@@ -166,6 +166,7 @@
     <Compile Include="..\Malx_AI\AgentCardMarkup.cs" Link="Production\AgentCardMarkup.cs" />
     <Compile Include="..\Malx_AI\AgentActivityRows.cs" Link="Production\AgentActivityRows.cs" />
     <Compile Include="..\Malx_AI\OpenRouterChatService.cs" Link="Production\OpenRouterChatService.cs" />
+    <Compile Include="..\Malx_AI\OpenRouterModelHealth.cs" Link="Production\OpenRouterModelHealth.cs" />
     <Compile Include="..\Malx_AI\CloudUpgradeSuggestionPolicy.cs" Link="Production\CloudUpgradeSuggestionPolicy.cs" />
     <Compile Include="..\Malx_AI\AgentCardLabels.cs" Link="Production\AgentCardLabels.cs" />
     <Compile Include="..\Malx_AI\KeyboardShortcutCatalog.cs" Link="Production\KeyboardShortcutCatalog.cs" />

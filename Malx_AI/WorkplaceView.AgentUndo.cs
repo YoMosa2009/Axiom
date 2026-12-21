@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -10,22 +10,27 @@ using Malx_AI.Agent;
 namespace Malx_AI
 {
     /// <summary>
-    /// "Undo these changes" for the most recent Agent Access run: an action on its completed response that
-    /// puts every file the run wrote back the way it was.
+    /// "Undo these changes" for Agent Access runs: an action on each completed response that puts
+    /// every file that run wrote back the way it was.
     /// </summary>
     /// <remarks>
-    /// Only the latest run can be undone. An earlier run's files may since have been changed by a
-    /// later one, so undoing it out of order could not be trusted to leave a sensible state.
+    /// Any run can be undone, not only the latest, as long as no later run wrote the same files:
+    /// putting those back would also throw away the later run's work, so a run loses its Undo as
+    /// soon as a later one touches one of its files. Files changed after a run by anything else are
+    /// left as they are (the journal checks each file before restoring it).
     /// </remarks>
     public partial class WorkplaceView
     {
-        private AgentRunJournal? _agentUndoJournal;
-        private WorkplaceChatMessage? _agentUndoMessage;
+        private readonly List<(AgentRunJournal Journal, WorkplaceChatMessage Message)> _undoableRuns = new();
+
+        /// <summary>The latest run that can still be undone (the bar's Undo button).</summary>
+        private AgentRunJournal? _agentUndoJournal => _undoableRuns.Count == 0 ? null : _undoableRuns[^1].Journal;
+        private WorkplaceChatMessage? _agentUndoMessage => _undoableRuns.Count == 0 ? null : _undoableRuns[^1].Message;
 
         /// <summary>A new undo record for the run about to start, attached to the task's backup.</summary>
         private AgentRunJournal BeginAgentRunJournal(AgentFileBackup fileBackup)
         {
-            ClearAgentUndo();
+            HideAgentUndoBar();
             var journal = new AgentRunJournal(Path.Combine(fileBackup.Root, "runs", DateTime.Now.ToString("HHmmss_fff")));
             fileBackup.Journal = journal;
             // The message that started this run becomes its checkpoint: rewinding to it undoes the run.
@@ -75,8 +80,17 @@ namespace Malx_AI
 
             Dispatcher.Invoke(() =>
             {
-                _agentUndoJournal = journal;
-                _agentUndoMessage = message;
+                // Earlier runs whose files this one also wrote can no longer be undone on their own.
+                for (int i = _undoableRuns.Count - 1; i >= 0; i--)
+                {
+                    (AgentRunJournal earlier, WorkplaceChatMessage earlierMessage) = _undoableRuns[i];
+                    if (earlier.IsUndone || AgentRunJournal.TouchedSameFiles(earlier, journal))
+                    {
+                        earlierMessage.CanUndoFileChanges = false;
+                        _undoableRuns.RemoveAt(i);
+                    }
+                }
+                _undoableRuns.Add((journal, message));
                 message.CanUndoFileChanges = true;
                 AgentUndoText.Text = "The agent " + string.Join(" and ", parts) + ".";
                 AgentUndoText.ToolTip = tip.ToString();
@@ -90,9 +104,9 @@ namespace Malx_AI
 
         private void ClearAgentUndo()
         {
-            if (_agentUndoMessage != null) _agentUndoMessage.CanUndoFileChanges = false;
-            _agentUndoMessage = null;
-            _agentUndoJournal = null;
+            foreach ((_, WorkplaceChatMessage message) in _undoableRuns)
+                message.CanUndoFileChanges = false;
+            _undoableRuns.Clear();
             if (Dispatcher.CheckAccess())
                 HideAgentUndoBar();
             else
@@ -107,11 +121,19 @@ namespace Malx_AI
 
         private void AgentUndoDismiss_Click(object sender, RoutedEventArgs e) => ClearAgentUndo();
 
-        private async void AgentUndo_Click(object sender, RoutedEventArgs e)
+        private void AgentUndo_Click(object sender, RoutedEventArgs e)
         {
-            AgentRunJournal? journal = _agentUndoJournal;
-            if (journal == null)
+            if (_agentUndoMessage is { } latest)
+                _ = UndoAgentRunAsync(latest);
+        }
+
+        /// <summary>Undoes the run that produced this response, if it can still be undone.</summary>
+        private async Task UndoAgentRunAsync(WorkplaceChatMessage runMessage)
+        {
+            int index = _undoableRuns.FindIndex(run => ReferenceEquals(run.Message, runMessage));
+            if (index < 0)
                 return;
+            AgentRunJournal journal = _undoableRuns[index].Journal;
 
             if (_isProcessing)
             {
@@ -119,12 +141,14 @@ namespace Malx_AI
                 return;
             }
 
+            bool latest = index == _undoableRuns.Count - 1;
             AgentUndoButton.IsEnabled = false;
-            if (_agentUndoMessage != null) _agentUndoMessage.CanUndoFileChanges = false;
+            runMessage.CanUndoFileChanges = false;
+            _undoableRuns.RemoveAt(index);
             AgentUndoResult result = await Task.Run(journal.Undo);
-            ClearAgentUndo();
+            HideAgentUndoBar();
 
-            string message = DescribeAgentUndo(result);
+            string message = DescribeAgentUndo(result, latest);
             AppendVisibleNotice(message);
             LogActivity($"Agent Access: undo restored {result.Restored.Count}, removed {result.Removed.Count}, skipped {result.Skipped.Count}.");
 
@@ -142,7 +166,7 @@ namespace Malx_AI
             RequestWorkspaceStateSave();
         }
 
-        private static string DescribeAgentUndo(AgentUndoResult result)
+        private static string DescribeAgentUndo(AgentUndoResult result, bool latestRun = true)
         {
             var done = new List<string>();
             if (result.Restored.Count > 0)
@@ -153,7 +177,7 @@ namespace Malx_AI
             var text = new StringBuilder();
             text.Append(done.Count == 0
                 ? "Nothing was undone."
-                : "Undid the agent's last run: " + string.Join(" and ", done) + ".");
+                : (latestRun ? "Undid the agent's last run: " : "Undid that earlier run: ") + string.Join(" and ", done) + ".");
 
             if (result.Skipped.Count > 0)
             {

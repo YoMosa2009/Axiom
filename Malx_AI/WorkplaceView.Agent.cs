@@ -920,6 +920,7 @@ namespace Malx_AI
         /// </summary>
         private async Task RunComputerAgentTurnCoreAsync(string userQuery)
         {
+            await WarnIfWorkplaceCloudModelIsDownAsync();
 
             // Files the user attached (Axiom's copy and the original) and paths they typed in this
             // message may be read wherever they are, even outside the project folder or on another drive.
@@ -1205,6 +1206,7 @@ namespace Malx_AI
                     workplaceToolAsync: (call, ct) => OnAgentUiThreadAsync(() => ExecuteAgentWorkplaceToolAsync(call, ct)))
                 {
                     DocumentTextReader = ReadAgentDocumentTextAsync,
+                    ModelImageEncoder = EncodeScreenshotForModel,
                     Memory = projectMemory
                 });
             session.ModelFailed = reason => _ = BackendLogService.LogEventAsync("ComputerAgent.ModelError", reason);

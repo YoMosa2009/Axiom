@@ -417,7 +417,9 @@ public sealed partial class AxiomAccountGatewayTests : IDisposable
         var mail = new MailFixture();
         var stripeFixture = new StripeFixture();
         var providerFixture = new ProviderFixture();
-        var clock = new FixedClock { Now = new DateTimeOffset(2026, 11, 18, 15, 0, 0, TimeSpan.Zero) };
+        // Today, not a fixed date: the desktop client checks the session's expiry against the real
+        // clock, so a fixed 2026-11-18 made this test fail once its 30-day session had lapsed.
+        var clock = new FixedClock { Now = new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero) };
         using var stripeHttp = new HttpClient(stripeFixture);
         using var providerHttp = new HttpClient(providerFixture);
         await using var gateway = AccountGateway.Create(

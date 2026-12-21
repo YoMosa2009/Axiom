@@ -110,6 +110,16 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
   run ("Thought 2 times, Edited 1 file, Ran 3 commands") and opens to a row per step, each with an icon for its
   kind (thinking, command, file read, edit, search, web). Thinking rows open to that step's thinking, and the
   list can be opened and closed while the model works and after it finishes.
+- **Axiom checks whether a free cloud model is up.** The model menus in both chats mark a model "down" or
+  "unstable" when OpenRouter's own uptime figures show its provider failing, with the figures in the tooltip.
+  Computer Use stops before it starts when its model is down, and Workplace warns before a run.
+- **Undo any earlier Workplace run**, not just the latest, as long as no later run changed the same files.
+- **Small models that only plan get moving.** After a step spent planning without acting, the next request asks
+  the model for a tool call outright instead of only reminding it.
+- **Lighter screenshots for the agent.** Screenshots go to the model as JPEG instead of PNG, several times smaller
+  to upload and decode; the saved file is still a PNG.
+- **Fewer repeated checks of a Hybrid Local server.** Its details are re-read at most every 10 minutes, and
+  addresses it answered "not found" are not asked again. Testing the connection still checks everything.
 - **Workplace works on the C: drive when no folder is chosen.** A new conversation no longer stops with
   "Agent Access needs a place to work"; with no project folder selected, the agent works in the Windows drive
   (normally C:\\). Choose a folder to confine it, or the whole computer to go further.

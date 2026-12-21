@@ -111,8 +111,8 @@ public partial class WorkplaceView
     }
     private void CompletedChanges_Undo(object? sender, WorkplaceChatMessage message)
     {
-        if (ReferenceEquals(message, _agentUndoMessage) && message.CanUndoFileChanges)
-            AgentUndo_Click(sender ?? this, new RoutedEventArgs());
+        if (message.CanUndoFileChanges)
+            _ = UndoAgentRunAsync(message);
     }
 
     private void ShowCapturedChanges(IReadOnlyList<WorkplaceFileChange> changes)

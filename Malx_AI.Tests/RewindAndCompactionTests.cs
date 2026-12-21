@@ -43,6 +43,28 @@ namespace Malx_AI.Tests
         }
 
         [Fact]
+        public void AnEarlierRunCanBeUndoneAloneUnlessALaterRunWroteTheSameFiles()
+        {
+            string a = Work("a.txt"), b = Work("b.txt"), c = Work("c.txt");
+            Write(a, "a0");
+            Write(b, "b0");
+            AgentRunJournal first = Run("1", (a, "a1"));
+            AgentRunJournal second = Run("2", (b, "b1"));
+            AgentRunJournal third = Run("3", (b, "b2"), (c, "c1"));
+
+            Assert.False(AgentRunJournal.TouchedSameFiles(first, second));
+            Assert.False(AgentRunJournal.TouchedSameFiles(first, third));
+            Assert.True(AgentRunJournal.TouchedSameFiles(second, third));
+
+            // Undoing the first run out of order restores only its own file.
+            AgentUndoResult result = first.Undo();
+            Assert.Single(result.Restored);
+            Assert.Equal("a0", File.ReadAllText(a));
+            Assert.Equal("b2", File.ReadAllText(b));
+            Assert.Equal("c1", File.ReadAllText(c));
+        }
+
+        [Fact]
         public void JournalsToUndoAreTheTargetAndLaterRunsNewestFirst()
         {
             var roots = new List<string?> { "r1", null, "r2", null, "r3" };

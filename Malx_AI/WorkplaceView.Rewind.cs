@@ -113,8 +113,12 @@ namespace Malx_AI
                 {
                     RelayStatusBlock.Text = "Ready";
                 }
-                if (_agentUndoJournal != null && _agentUndoJournal.IsUndone)
-                    ClearAgentUndo();
+                // Runs the rewind put back can no longer be undone.
+                foreach (var run in _undoableRuns.Where(r => r.Journal.IsUndone).ToList())
+                {
+                    run.Message.CanUndoFileChanges = false;
+                    _undoableRuns.Remove(run);
+                }
             }
 
             string prompt = message.Content ?? string.Empty;

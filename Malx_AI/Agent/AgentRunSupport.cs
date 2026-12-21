@@ -324,6 +324,17 @@ namespace Malx_AI.Agent
 
         public bool IsUndone { get; private set; }
 
+        /// <summary>
+        /// True when the two runs wrote any of the same files. An earlier run whose files a later
+        /// run also changed cannot be undone on its own: putting them back would throw away the
+        /// later run's work too.
+        /// </summary>
+        public static bool TouchedSameFiles(AgentRunJournal earlier, AgentRunJournal later)
+        {
+            var laterFiles = new HashSet<string>(later.ChangedFiles, StringComparer.OrdinalIgnoreCase);
+            return earlier.ChangedFiles.Any(laterFiles.Contains);
+        }
+
         /// <summary>Files this run changed or created, in the order it first touched them.</summary>
         public IReadOnlyList<string> ChangedFiles
         {

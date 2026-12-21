@@ -278,6 +278,8 @@ namespace Malx_AI
         {
             CloudModelPopup.IsOpen = !_cloudModelMenuWasOpen;
             _cloudModelMenuWasOpen = false;
+            if (CloudModelPopup.IsOpen)
+                _ = RefreshCloudModelHealthMarksAsync();
         }
 
         private void CloudModelMenu_PreviewKeyDown(object sender, KeyEventArgs e)

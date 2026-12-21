@@ -751,7 +751,18 @@ namespace Malx_AI.Agent
                 Directory.CreateDirectory(dir);
             await File.WriteAllBytesAsync(outputPath, pngBytes, token).ConfigureAwait(false);
 
+            // The saved file stays a PNG; what the model receives can be re-encoded smaller.
             string dataUrl = "data:image/png;base64," + Convert.ToBase64String(pngBytes);
+            if (ModelImageEncoder != null)
+            {
+                try
+                {
+                    (byte[] bytes, string mime) = ModelImageEncoder(pngBytes);
+                    if (bytes.Length > 0 && bytes.Length < pngBytes.Length)
+                        dataUrl = $"data:{mime};base64,{Convert.ToBase64String(bytes)}";
+                }
+                catch (Exception) { }
+            }
             return AgentToolResult.Ok(
                 $"Captured screenshot of {subject} ({width}x{height}) saved to {outputPath}. Inspect the attached image closely to verify visual layout, rendering, and state."
                 + (windowList.Length == 0
@@ -773,6 +784,13 @@ namespace Malx_AI.Agent
         /// read_file can show it. Without it those files read as unreadable bytes.
         /// </summary>
         public Func<string, CancellationToken, Task<string?>>? DocumentTextReader { get; set; }
+
+        /// <summary>
+        /// Re-encodes a screenshot for the model (JPEG in the app): a 1280-wide PNG of a desktop is
+        /// often several times larger, and every byte is uploaded and decoded by the model's server
+        /// on each step. Kept only when smaller.
+        /// </summary>
+        public Func<byte[], (byte[] Bytes, string Mime)>? ModelImageEncoder { get; set; }
 
         internal static bool IsBinaryDocument(string path) =>
             Path.GetExtension(path ?? string.Empty).ToLowerInvariant() is ".pdf" or ".docx" or ".pptx" or ".xlsx" or ".odt" or ".epub";

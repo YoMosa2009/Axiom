@@ -476,6 +476,7 @@
                                       VerticalAlignment="Center"
                                       Visibility="Collapsed"
                                       SelectionChanged="WorkplaceCloudModelCombo_SelectionChanged"
+                                      DropDownOpened="WorkplaceCloudModelCombo_DropDownOpened"
                                       ToolTip="Select cloud model"
                                       AutomationProperties.Name="Workplace cloud model">
                                 <ComboBoxItem x:Name="WorkplaceManagedModelComboItem" Content="DeepSeek 4.1F-1017" Tag="axiom-deepseek-4.1f-1017" ToolTip="Axiom subscription · DeepSeek V4.1 Flash 1017"/>

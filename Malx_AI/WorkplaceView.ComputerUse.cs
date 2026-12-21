@@ -104,6 +104,20 @@ namespace Malx_AI
                 return;
             }
 
+            // Computer Use cannot do anything without the model reading screenshots, so a cloud
+            // model whose provider is failing right now is reported before the run, not after.
+            if (_isCloudModeEnabled && !_isHybridLocalCouncilSelected)
+            {
+                OpenRouterModelHealth health = await _openRouterChatService.GetModelHealthAsync(GetEffectiveCouncilModelId());
+                if (health.IsDown)
+                {
+                    AppendVisibleNotice($"{WorkplaceCloudRoleDisplayName} is not answering right now: {health.Describe()}. "
+                        + "Computer Use needs it to read screenshots, so it would fail. Try again later, or choose another model that reads images.");
+                    FinishComputerUseRunUi();
+                    return;
+                }
+            }
+
             Window? host = Window.GetWindow(this);
             if (host == null)
             {

@@ -361,6 +361,7 @@ namespace Malx_AI.Agent
                     string thought;
                     lock (plan)
                         thought = plan.ToString();
+                    _requireToolNextTurn = true;
                     return AgentModelReply.Malformed(OverthinkGuidance(thought));
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested)
@@ -412,6 +413,7 @@ namespace Malx_AI.Agent
                             "The model kept planning without taking a step, so this run paused. "
                             + "Send \"continue\" to try again, or ask for a smaller first step.");
                     }
+                    _requireToolNextTurn = true;
                     return AgentModelReply.Malformed(OverthinkGuidance(reasoningOnly));
                 }
 
@@ -585,6 +587,9 @@ namespace Malx_AI.Agent
         /// handing that back made it weigh the same options again on every step, while the end
         /// holds what it had settled on.
         /// </summary>
+        /// <summary>The last step only planned: the next request asks for a tool call.</summary>
+        private bool _requireToolNextTurn;
+
         internal static string OverthinkGuidance(string thought)
         {
             string text = (thought ?? string.Empty).Trim();
@@ -647,6 +652,11 @@ namespace Malx_AI.Agent
                     // (then hit the body-read timeout). Streaming keeps the connection observably
                     // alive and lets the UI show the tool call as it forms. The Workplace runs on
                     // exactly one model, so there is no cross-model fallback here.
+                    // After a step that only planned, the next request must be a tool call
+                    // (tool_choice "required"): a nudge alone let small models plan again; 16 of 17
+                    // such nudges in the owner's log went to one small Hybrid model in a row.
+                    using IDisposable? toolRequired = _requireToolNextTurn ? OpenRouterChatService.RequireToolCall() : null;
+                    _requireToolNextTurn = false;
                     OpenRouterChatResponse response = await _service.SendConversationStreamAsync(
                         _messages,
                         _systemPrompt,

@@ -907,6 +907,9 @@ namespace Malx_AI
 
             try
             {
+                // An explicit test asks the server everything again.
+                _customEndpointLastProbedUtc = DateTime.MinValue;
+                CustomEndpointMissingProbeUrls.Clear();
                 await RefreshCustomEndpointMetadataAsync(cancellationToken, force: true);
                 using var request = new HttpRequestMessage(HttpMethod.Post, CustomEndpointChatCompletionsUrl)
                 {
@@ -955,6 +958,11 @@ namespace Malx_AI
         // generation, so an endpoint that accepts the connection and then never answers would
         // otherwise stall startup for minutes.
         private static readonly TimeSpan CustomEndpointProbeTimeout = TimeSpan.FromSeconds(6);
+        private static readonly TimeSpan CustomEndpointMetadataFreshFor = TimeSpan.FromMinutes(10);
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> CustomEndpointMissingProbeUrls =
+            new(StringComparer.OrdinalIgnoreCase);
+        private string _customEndpointLastProbedIdentity = string.Empty;
+        private DateTime _customEndpointLastProbedUtc = DateTime.MinValue;
 
         private IReadOnlyList<CustomEndpointProbe> BuildCustomEndpointProbes()
         {
@@ -1002,8 +1010,17 @@ namespace Malx_AI
             // would otherwise be re-probed across every endpoint on every single request.
             if (_customEndpointMetadataProbed && !force)
                 return;
+            // A forced refresh (each Computer Use or Hybrid switch) re-reads a server only after a
+            // few minutes: the owner's log had the same probes run 72 times in four days.
+            string identity = _customEndpointBaseUrl.TrimEnd('/') + "|" + _customEndpointModelId;
+            if (force && _customEndpointMetadataProbed
+                && string.Equals(_customEndpointLastProbedIdentity, identity, StringComparison.OrdinalIgnoreCase)
+                && DateTime.UtcNow - _customEndpointLastProbedUtc < CustomEndpointMetadataFreshFor)
+                return;
 
             _customEndpointMetadataProbed = true;
+            _customEndpointLastProbedIdentity = identity;
+            _customEndpointLastProbedUtc = DateTime.UtcNow;
             var attempts = new List<string>();
             int consecutiveTransportFailures = 0;
             bool catalogRead = false;
@@ -1011,6 +1028,10 @@ namespace Malx_AI
             {
                 foreach (CustomEndpointProbe probe in BuildCustomEndpointProbes())
                 {
+                    // A path this server answered 404 or 405 belongs to another kind of server;
+                    // asking again later in the session cannot change that.
+                    if (CustomEndpointMissingProbeUrls.ContainsKey(probe.Method + " " + probe.Url))
+                        continue;
                     CustomEndpointMetadata metadata;
                     try
                     {
@@ -1033,6 +1054,8 @@ namespace Malx_AI
                         if (response.StatusCode != HttpStatusCode.OK)
                         {
                             attempts.Add($"{probe.Url} -> {(int)response.StatusCode}");
+                            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
+                                CustomEndpointMissingProbeUrls[probe.Method + " " + probe.Url] = 0;
                             continue;
                         }
 
@@ -1761,6 +1784,15 @@ namespace Malx_AI
 
                 string retryBody = await ReadBodyWithTimeoutAsync(response, cancellationToken);
 
+                // A server that does not accept tool_choice "required" gets the same request with "auto".
+                if (ToolCallRequired.Value && response.StatusCode == HttpStatusCode.BadRequest
+                    && retryBody.Contains("tool_choice", StringComparison.OrdinalIgnoreCase))
+                {
+                    ToolCallRequired.Value = false;
+                    await BackendLogService.LogEventAsync("ToolChoiceRequiredRejected", $"Model:{requestedModelProfile.AliasLabel}; retrying with auto");
+                    continue;
+                }
+
                 // Only do a short in-place retry for genuine server transients (502/503/504).
                 // 429 rate-limits are NOT retried in place — we fall straight through to fallback,
                 // which switches to a different working model instead of blocking on a throttled one.
@@ -2190,11 +2222,36 @@ namespace Malx_AI
             }
             // A Stop press is not a failure: 9 of 10 "OpenRouterStreamFailed" errors in the owner's
             // log were the user cancelling, which buried the one real network fault.
+            // A resend runs inside this same try, so one failure passed through it twice and was
+            // logged twice (every OpenRouterStreamFailed in the owner's log came in pairs).
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                await BackendLogService.LogErrorAsync("OpenRouterStreamFailed", ex);
+                if (!ex.Data.Contains(StreamFailureLoggedKey))
+                {
+                    ex.Data[StreamFailureLoggedKey] = true;
+                    await BackendLogService.LogErrorAsync("OpenRouterStreamFailed", ex);
+                }
                 throw;
             }
+        }
+
+        private const string StreamFailureLoggedKey = "axiom.stream-failure-logged";
+
+        private static readonly AsyncLocal<bool> ToolCallRequired = new();
+
+        /// <summary>
+        /// Requests sent inside the returned scope (on this async flow) ask for a tool call
+        /// ("tool_choice": "required"), so a model that only planned must act next.
+        /// </summary>
+        internal static IDisposable RequireToolCall()
+        {
+            ToolCallRequired.Value = true;
+            return new ToolCallRequiredScope();
+        }
+
+        private sealed class ToolCallRequiredScope : IDisposable
+        {
+            public void Dispose() => ToolCallRequired.Value = false;
         }
 
         private async Task TryDetectPreferredModelAsync(CancellationToken cancellationToken)
@@ -2416,7 +2473,7 @@ namespace Malx_AI
             {
                 payload["tools"] = BuildTools(tools);
                 if (SupportsParameter(modelId, "tool_choice"))
-                    payload["tool_choice"] = disableToolCalls ? "none" : "auto";
+                    payload["tool_choice"] = disableToolCalls ? "none" : ToolCallRequired.Value ? "required" : "auto";
             }
 
             string targetUrl = isManagedEndpoint
@@ -3159,6 +3216,43 @@ namespace Malx_AI
         /// </summary>
         public bool HasImageInputCatalog =>
             _imageInputModelIds.Count > 0 || CustomEndpointResolvedSupportsImageInput || HasValidManagedEndpoint;
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime At, OpenRouterModelHealth Health)> ModelHealthCache =
+            new(StringComparer.OrdinalIgnoreCase);
+        private static readonly TimeSpan ModelHealthFreshFor = TimeSpan.FromMinutes(3);
+
+        /// <summary>
+        /// Whether an OpenRouter model is answering right now, from OpenRouter's public endpoint
+        /// list (no key, no quota). Unknown for Hybrid Local, the subscription, and on any failure;
+        /// remembered for a few minutes.
+        /// </summary>
+        public async Task<OpenRouterModelHealth> GetModelHealthAsync(string modelId, CancellationToken cancellationToken = default)
+        {
+            OpenRouterModelProfile? profile = FindModelProfile((modelId ?? string.Empty).Trim());
+            if (profile == null || profile.IsCustomEndpoint || profile.IsManagedEndpoint || string.IsNullOrWhiteSpace(profile.PrimaryApiModelId))
+                return OpenRouterModelHealth.Unknown;
+            string apiId = profile.PrimaryApiModelId;
+            if (ModelHealthCache.TryGetValue(apiId, out var cached) && DateTime.UtcNow - cached.At < ModelHealthFreshFor)
+                return cached.Health;
+            try
+            {
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                limit.CancelAfter(TimeSpan.FromSeconds(6));
+                using var request = new HttpRequestMessage(HttpMethod.Get, ModelsUrl + "/" + apiId + "/endpoints");
+                using HttpResponseMessage response = await Http.SendAsync(request, limit.Token).ConfigureAwait(false);
+                if (response.StatusCode != HttpStatusCode.OK)
+                    return OpenRouterModelHealth.Unknown;
+                OpenRouterModelHealth health = OpenRouterModelHealth.Parse(await response.Content.ReadAsStringAsync(limit.Token).ConfigureAwait(false));
+                ModelHealthCache[apiId] = (DateTime.UtcNow, health);
+                if (health.IsDown || health.IsDegraded)
+                    await BackendLogService.LogEventAsync("OpenRouterModelHealth", $"Model:{profile.AliasLabel}; {(health.IsDown ? "down" : "degraded")}; {health.Describe()}").ConfigureAwait(false);
+                return health;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException)
+            {
+                return OpenRouterModelHealth.Unknown;
+            }
+        }
 
         public bool SupportsImageInput(string modelId)
         {
