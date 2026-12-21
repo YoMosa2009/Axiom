@@ -63,6 +63,10 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
 
 ### Changed
 
+- **Downloads aren't code-signed for now.** Code signing is a paid service that isn't being paid for at the
+  moment, so Windows may show "Windows protected your PC" when you run the installer: click **More info**, then
+  **Run anyway**. The app is built from this repository's public source by GitHub, and in-app updates still check
+  every download against GitHub's own digest. See "Is Axiom safe?" in the README.
 - **Voice typing.** A microphone button in the Chat and Workplace composers turns speech into text in the prompt
   box as you talk. It uses speech models built into Axiom (Whisper) that run on your PC and come with the app, so it
   works offline and needs no Windows speech settings. It levels quiet microphones and handles room noise, uses your

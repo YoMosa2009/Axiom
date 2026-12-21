@@ -11,7 +11,7 @@
 
 ### [⬇ Download Axiom for Windows](https://github.com/YoMosa2009/Axiom/releases/latest)
 
-Free with local models or your own key · Code-signed installer · Windows 10/11 (64-bit)
+Free with local models or your own key · Open source · Windows 10/11 (64-bit)
 
 [Getting started](#getting-started) · [Changelog](CHANGELOG.md) · [Privacy](PRIVACY.md) · [Terms](TERMS.md) · [Feedback](#feedback)
 
@@ -37,7 +37,7 @@ Free with local models or your own key · Code-signed installer · Windows 10/11
 |---|---|---|
 | **Local** | Your GPU or CPU (llama.cpp) | A GGUF model; the first-run guide can download one that fits |
 | **Hybrid Local** | Your own server | Any OpenAI-compatible endpoint |
-| **Cloud** | Axiom Cloud or OpenRouter | An optional Axiom Cloud subscription ($9/month), or your own OpenRouter key |
+| **Cloud** | Axiom Cloud or OpenRouter | An Axiom Cloud subscription ($9/month, with a free $1 trial for new accounts), or your own OpenRouter key |
 
 ## What's inside
 
@@ -63,7 +63,17 @@ conversation, even after a restart.
 - **Background browser:** the agent reads, clicks and screenshots web pages in a hidden browser
   inside Axiom, so your screen, your own browser and your logins are left alone. Buttons that look
   like they buy, delete or submit something always ask first.
-- **`@ComputerUse`:** drives the desktop with a vision model, checking each action landed.
+- **`@ComputerUse`:** drives the desktop with a vision model, checking each action landed. A chat
+  panel shows the run as a conversation; add a message while it works, or stop it.
+- **Rewind:** go back to before any of your messages and put back the files the agent changed since,
+  even after restarting Axiom.
+- **Goals:** type `/goal` and a bigger task, and Axiom works on it over several runs until it is done
+  or needs you, with Pause and Resume.
+- **Build checks:** in Auto mode, before saying it is done, the agent runs your project's own build
+  or type check and fixes what it finds.
+- **Review with comments:** open a run's changes, comment on any line, and the agent fixes them.
+- **Asks when it matters:** when a task is unclear in a way that changes the result, Axiom asks one
+  short question with its recommendation, then carries on.
 
 **Skills.** Reusable procedures you attach once, everywhere. Some answer in chat; others produce
 a finished artifact, such as a slide deck, a print-ready PDF or a charted report. On small models
@@ -88,7 +98,7 @@ a new chat, Ctrl+K searches chats, and Ctrl+/ lists every shortcut.
 | **Edios 1.5** | Google Gemma 4 26B A4B (free) | General chat, documents, tools, images |
 | **Hepha 2.5 Coder** | NVIDIA Nemotron 3.5 Super VL (free) | Coding, images |
 | **DeepSeek V4F 1017** | DeepSeek V4.1 Flash 1017 (your OpenRouter key) | Long context, vision |
-| **DeepSeek 4.1F-1017** | DeepSeek V4.1 Flash 1017 (Axiom Cloud subscription) | Everything, no key needed |
+| **DeepSeek 4.1F-1017** | DeepSeek V4.1 Flash 1017 (Axiom Cloud; free $1 trial) | Everything, no key needed |
 | **Nemotron 3.5 Super VL** | NVIDIA Nemotron 3.5 Super VL (free) | Workplace's default cloud model |
 | **Kestral 1** | Your own endpoint | Hybrid Local |
 
@@ -101,15 +111,20 @@ precision or better, and shows your 3-hour and weekly usage on the Usage page.
 ## Getting started
 
 1. Download **`Axiom-Setup-…-win-x64.exe`** from the
-   [latest release](https://github.com/YoMosa2009/Axiom/releases/latest) and run it. It is
-   code-signed and installs for your account only, with no admin prompt. (Or download the
-   `…-clean.zip`, extract the whole folder and run `Axiom Harness.exe`.)
-2. The first-run guide checks your hardware, shows which local models fit and downloads one, or
-   lets you set up a cloud key or your own server.
+   [latest release](https://github.com/YoMosa2009/Axiom/releases/latest) and run it. It installs
+   for your account only, with no admin prompt. (Or download the `…-clean.zip`, extract the whole
+   folder and run `Axiom Harness.exe`.)
+2. Windows may show **"Windows protected your PC"**, because Axiom isn't code-signed right now (see
+   [Is Axiom safe?](#is-axiom-safe)). Click **More info**, then **Run anyway**.
+3. The first-run guide asks how you want to run AI: on this computer, with Axiom Cloud, with free
+   cloud models, or with your own server. For a local model it checks your hardware and downloads
+   one that fits.
 
-   <img src="docs/images/first-run.png" alt="First-run guide: hardware check and local models that fit this PC" width="560">
+   <img src="docs/images/welcome.png" alt="First-run guide: choose to run AI on this computer, with Axiom Cloud, free cloud models or your own server" width="560">
 
-3. Open **Chat**, or head to **Workplace**.
+   <img src="docs/images/first-run.png" alt="Picking a local model: hardware check and the models that fit this PC" width="560">
+
+4. Open **Chat**, or head to **Workplace**.
 
 **Updates** install from inside the app (Settings › General › Check for updates) and download
 only the files that changed, usually a few MB. Your chats, settings and models are kept. Your
@@ -118,6 +133,27 @@ empty.
 
 **Requirements:** Windows 10 or 11 (64-bit), 4 GB RAM (16 GB recommended for local models),
 optional NVIDIA GPU for faster local models.
+
+### Is Axiom safe?
+
+Yes. Releases from V1.18.0 on are **not code-signed**, only because the code-signing certificate is
+a paid service that isn't being paid for at the moment. Windows shows its "unknown publisher"
+warning for any unsigned app; it doesn't mean anything was found in Axiom. Earlier releases were
+signed, and signing will come back when it's paid for again.
+
+What keeps it safe without a signature:
+- **All of the code is here.** You can read every line of what the app does.
+- **Releases are built by GitHub, not on a personal PC.** Each release is compiled, tested and
+  packaged by the public [Release workflow](.github/workflows/release.yml) straight from this
+  repository, and its logs are on the [Actions](https://github.com/YoMosa2009/Axiom/actions) page.
+- **You can check your download.** The release page lists a SHA-256 digest for every file. In
+  PowerShell, run `Get-FileHash` on the file you downloaded; it should print the same value.
+- **No admin rights.** Axiom installs only for your Windows account, and doesn't ask to change your
+  system.
+- **Updates come only from this repository's releases.** The in-app updater checks each download
+  against GitHub's own size and digest before it installs anything.
+
+You can also scan the file with Microsoft Defender or any antivirus before running it.
 
 ---
 
