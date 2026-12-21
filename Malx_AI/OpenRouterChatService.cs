@@ -282,7 +282,7 @@ namespace Malx_AI
         // (document context is appended at the *end* of the system prompt — a tail-truncating
         // cap below that budget silently severs attached documents from the model).
         private const int SystemPromptCharacterLimit = 80000;
-        // Kestrel 1 is served by a small, self-hosted context window. Its Council payload is the
+        // The user's own endpoint is served by a small, self-hosted context window. Its Council payload is the
         // working state for the current task, so allowing broad cloud-role instructions to consume
         // most of the request leaves the model unable to attend to the code and requirements.
         private const double CustomEndpointSystemPromptShare = 0.30d;
@@ -414,28 +414,35 @@ namespace Malx_AI
         public const string Hepha25CoderModelId = "hepha-2.5-coder";
         public const string Hepha25CoderModelLabel = "Hepha 2.5 Coder";
         public const string DeepSeekV4F1017ModelId = "deepseek-v4f-1017";
-        public const string DeepSeekV4F1017ModelLabel = "DeepSeek V4F 1017";
+        // The same model as AxiomManagedModelLabel, paid with the user's own OpenRouter key. The
+        // suffix keeps the two apart, because FindModelProfile also accepts a label.
+        public const string DeepSeekV4F1017ModelLabel = "DeepSeek 4.1F-1017 (your key)";
+        private const string LegacyDeepSeekV4F1017ModelLabel = "DeepSeek V4F 1017";
         public const string DeepSeekV4F1017ApiModelId = "deepseek/deepseek-v4.1-flash-1017";
         public const string DeepSeekV4F1017OpenRouterDisplayName = "DeepSeek: DeepSeek V4.1 Flash 1017";
         // Retired names of this profile ("Threnody 1.0" ran on plain DeepSeek V4.1 Flash). Used ONLY to migrate
-        // saved selections, sessions and card labels to DeepSeek V4F 1017.
+        // saved selections, sessions and card labels to the current profile.
         public const string LegacyThrenody10ModelId = "threnody-1.0";
         private const string LegacyThrenody10ModelLabel = "Threnody 1.0";
         private const string LegacyThrenody10ApiModelId = "deepseek/deepseek-v4.1-flash";
         private const string LegacyThrenody10OpenRouterDisplayName = "DeepSeek: DeepSeek V4.1 Flash";
 
-        /// <summary>Maps a persisted model label from the retired "Threnody 1.0" profile to its current label; other labels pass through.</summary>
+        /// <summary>Maps a retired model name saved with an old message to its current name; other labels pass through.</summary>
         public static string MigrateLegacyModelLabel(string? label)
         {
             if (string.Equals(label?.Trim(), LegacyThrenody10ModelLabel, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(label?.Trim(), LegacyThrenody10OpenRouterDisplayName, StringComparison.OrdinalIgnoreCase))
+                || string.Equals(label?.Trim(), LegacyThrenody10OpenRouterDisplayName, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(label?.Trim(), LegacyDeepSeekV4F1017ModelLabel, StringComparison.OrdinalIgnoreCase))
                 return DeepSeekV4F1017ModelLabel;
+            if (string.Equals(label?.Trim(), LegacyCustomEndpointModelLabel, StringComparison.OrdinalIgnoreCase))
+                return CustomEndpointModelLabel;
             return label ?? string.Empty;
         }
         public const string WorkplaceCouncilDefaultModelId = "workplace-gpt-oss-20b";
         public const string WorkplaceCouncilDefaultModelLabel = "NVIDIA: Nemotron 3.5 Super VL (free)";
         public const string CustomEndpointModelId = "custom-endpoint";
-        public const string CustomEndpointModelLabel = "Kestral 1";
+        public const string CustomEndpointModelLabel = "Your Endpoint";
+        private const string LegacyCustomEndpointModelLabel = "Kestral 1";
         public const string AxiomManagedModelId = "axiom-deepseek-4.1f-1017";
         public const string AxiomManagedModelLabel = "DeepSeek 4.1F-1017";
         // Used only when the server does not advertise a window of its own. It must stay
@@ -2671,14 +2678,14 @@ namespace Malx_AI
             string compacted = systemPrompt.Length <= characterBudget
                 ? systemPrompt
                 : systemPrompt[..(characterBudget / 2)].TrimEnd()
-                  + "\n[...Kestrel system context compacted...]\n"
+                  + "\n[...system context compacted...]\n"
                   + systemPrompt[^((characterBudget / 2) - 48)..].TrimStart();
 
             while (compacted.Length > 1600 && EstimateTokenCountForBudget(compacted) > systemTokenBudget)
             {
                 int nextBudget = Math.Max(1600, compacted.Length - 256);
                 compacted = compacted[..(nextBudget / 2)].TrimEnd()
-                    + "\n[...Kestrel system context compacted...]\n"
+                    + "\n[...system context compacted...]\n"
                     + compacted[^((nextBudget / 2) - 48)..].TrimStart();
             }
 
@@ -3690,6 +3697,7 @@ namespace Malx_AI
             }
             else if (string.Equals(normalized, DeepSeekV4F1017OpenRouterDisplayName, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(normalized, DeepSeekV4F1017ModelLabel, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(normalized, LegacyDeepSeekV4F1017ModelLabel, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(normalized, LegacyThrenody10ModelId, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(normalized, LegacyThrenody10ModelLabel, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(normalized, LegacyThrenody10OpenRouterDisplayName, StringComparison.OrdinalIgnoreCase))

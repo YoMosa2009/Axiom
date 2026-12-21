@@ -158,7 +158,7 @@ namespace Malx_AI
             if (string.IsNullOrWhiteSpace(modelName))
                 return 75;
 
-            // Mirrors OpenRouterChatService.CustomEndpointModelId ("custom-endpoint", Kestral 1's
+            // Mirrors OpenRouterChatService.CustomEndpointModelId ("custom-endpoint", the custom endpoint's
             // model id) -- kept as a literal rather than a cross-reference so this file stays
             // dependency-free (it's linked directly into the test project).
             if (string.Equals(modelName, "custom-endpoint", StringComparison.OrdinalIgnoreCase))

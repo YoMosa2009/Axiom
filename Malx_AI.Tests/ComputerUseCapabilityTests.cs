@@ -50,7 +50,7 @@ namespace Malx_AI.Tests
         public void Evaluate_CloudWithoutCatalogFallsBackToHeuristic()
         {
             ComputerUseCapabilityResult allowed = ComputerUseCapability.Evaluate(
-                true, true, false, false, "Kestrel 1", "local-gemma-4", false);
+                true, true, false, false, "Your Endpoint", "local-gemma-4", false);
             Assert.True(allowed.CanRun);
 
             ComputerUseCapabilityResult blocked = ComputerUseCapability.Evaluate(

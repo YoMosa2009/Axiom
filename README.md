@@ -41,70 +41,59 @@ Free with local models or your own key · Open source · Windows 10/11 (64-bit)
 
 ## What's inside
 
-**Chat.** One conversation with every tool: attachments with previews, web search, a Python
-sandbox, calculator, Skills and Plugins, and Persona notes that give the model background about
-you. Type `@ProjectCanvas` to render an answer as a live HTML, SVG or Markdown artifact beside the
-chat.
+### Chat
+
+One conversation with every tool: attachments with previews, web search, a Python sandbox, a
+calculator, Skills and Plugins, and Persona notes that tell the model about you. Type
+`@ProjectCanvas` to see an answer as a live HTML, SVG or Markdown page beside the chat.
 
 ![Chat: a reply with a formatted table, and the composer with Skills, Plugins, effort and web search](docs/images/chat.png)
 
-**Workplace.** For work that takes more than one pass. One model list at the top holds the cloud
-models, your Hybrid Local server and a local model; each chat remembers the model it used and its
-conversation, even after a restart.
-- **One agent, start to finish:** it plans, uses tools and checks its own result. Longer tasks get
-  a live checklist on the run card, and a "doing now" line says in the model's words what it is
-  working on.
-- **Talk to it while it works:** a message you send mid-run is read at the next safe point. It can
-  change the task, and a question is answered without stopping the work.
-- **Agent Access:** a terminal-style agent that runs commands and reads and writes files in a
-  folder you pick, following the folder's `AGENTS.md` (or `CLAUDE.md`) if it has one. Every run
-  ends with its steps, a file-change summary and one-click **Undo**. You choose Manual (approve
-  each change) or Auto.
-- **Background browser:** the agent reads, clicks and screenshots web pages in a hidden browser
-  inside Axiom, so your screen, your own browser and your logins are left alone. Buttons that look
-  like they buy, delete or submit something always ask first.
-- **`@ComputerUse`:** drives the desktop with a vision model, checking each action landed. A chat
-  panel shows the run as a conversation; add a message while it works, or stop it.
-- **Rewind:** go back to before any of your messages and put back the files the agent changed since,
-  even after restarting Axiom.
-- **Goals:** type `/goal` and a bigger task, and Axiom works on it over several runs until it is done
-  or needs you, with Pause and Resume.
-- **Build checks:** in Auto mode, before saying it is done, the agent runs your project's own build
-  or type check and fixes what it finds.
-- **Review with comments:** open a run's changes, comment on any line, and the agent fixes them.
-- **Asks when it matters:** when a task is unclear in a way that changes the result, Axiom asks one
-  short question with its recommendation, then carries on.
+### Workplace
 
-**Skills.** Reusable procedures you attach once, everywhere. Some answer in chat; others produce
-a finished artifact, such as a slide deck, a print-ready PDF or a charted report. On small models
-Axiom builds the artifact itself from the model's outline.
+An agent for work that takes more than one step. It plans, uses tools, checks its own result, and
+asks you one short question when something unclear would change the outcome.
+
+- **Works in your folder:** it runs commands and edits files in a folder you pick, following its
+  `AGENTS.md` or `CLAUDE.md`. Approve each change (Manual) or let it run (Auto).
+- **Easy to undo:** every run lists its file changes with one-click **Undo**, and **Rewind** takes
+  you back to before any of your messages, even after a restart.
+- **Review:** open a run's changes, comment on any line, and the agent fixes them.
+- **Build checks:** in Auto mode it runs your project's own build or type check before finishing.
+- **Goals:** type `/goal` and a bigger task, and it works over several runs until it is done or
+  needs you.
+- **Talk while it works:** change the task or ask a question mid-run without stopping it.
+- **Background browser:** it reads and clicks web pages in a hidden browser, away from your own
+  browser and logins. Buttons that look like they buy, delete or submit always ask first.
+- **`@ComputerUse`:** it drives your desktop with a vision model and checks that each action landed.
+
+### Everywhere
+
+- **Skills:** reusable procedures you attach once. Some answer in chat; others make a finished
+  slide deck, print-ready PDF or charted report.
+- **Effort:** pick Light to Ultra per message. Higher levels think longer and use more tool rounds.
+- **Reply as context:** right-click an AI reply, or select part of it and press Ctrl+Shift+L, to
+  attach it to your next message.
+- **Themes and shortcuts:** switch themes in Settings › General. Ctrl+N starts a chat, Ctrl+K
+  searches chats, and Ctrl+/ lists every shortcut.
 
 <img src="docs/images/skills.png" alt="Skills panel: built-in Skills to attach, and Create custom Skill" width="360">
 
-**Effort.** Pick Light to Ultra per message. Higher levels think longer and allow more tool
-rounds and time per step. Axiom matches each level to the thinking settings the model actually
-accepts: Ultra uses a model's top setting, and lower levels use the nearest one it supports.
+## Models you can pick
 
-**Reply as context.** Right-click any AI reply, or select part of it and press Ctrl+Shift+L, to
-attach it to your next message. It shows as a short quote above the input box.
-
-**Themes and shortcuts.** Switch themes in Settings › General without restarting. Ctrl+N starts
-a new chat, Ctrl+K searches chats, and Ctrl+/ lists every shortcut.
-
-## Cloud models
-
-| Profile | Model | Use |
+| Name in Axiom | What it runs | Good for |
 |---|---|---|
-| **Edios 1.5** | Google Gemma 4 26B A4B (free) | General chat, documents, tools, images |
+| **DeepSeek 4.1F-1017** | DeepSeek V4.1 Flash 1017, through Axiom Cloud or your own OpenRouter key | Long context, coding, images |
+| **Edios 1.5** | Google Gemma 4 26B A4B (free) | General chat, documents, images |
 | **Hepha 2.5 Coder** | NVIDIA Nemotron 3.5 Super VL (free) | Coding, images |
-| **DeepSeek V4F 1017** | DeepSeek V4.1 Flash 1017 (your OpenRouter key) | Long context, vision |
-| **DeepSeek 4.1F-1017** | DeepSeek V4.1 Flash 1017 (Axiom Cloud; free $1 trial) | Everything, no key needed |
-| **Nemotron 3.5 Super VL** | NVIDIA Nemotron 3.5 Super VL (free) | Workplace's default cloud model |
-| **Kestral 1** | Your own endpoint | Hybrid Local |
+| **Your Endpoint** | The model on your own server | Hybrid Local |
 
-A Workplace run uses the one model you picked for every step, with no silent fallback. The Axiom
-Cloud subscription sends each request to the cheapest healthy provider for the model, at fp8
-precision or better, and shows your 3-hour and weekly usage on the Usage page.
+- In the app, DeepSeek 4.1F-1017 on your own OpenRouter key is marked **(your key)**.
+- Your Endpoint appears under the name of the model your server runs.
+- Workplace starts on Nemotron 3.5 Super VL, the same free model as Hepha 2.5 Coder. A run uses the
+  one model you picked for every step, with no silent fallback.
+- Axiom Cloud sends each request to the cheapest healthy provider at fp8 precision or better. Your
+  3-hour and weekly usage is on the Usage page.
 
 ---
 
@@ -136,24 +125,18 @@ optional NVIDIA GPU for faster local models.
 
 ### Is Axiom safe?
 
-Yes. Releases from V1.18.0 on are **not code-signed**, only because the code-signing certificate is
-a paid service that isn't being paid for at the moment. Windows shows its "unknown publisher"
-warning for any unsigned app; it doesn't mean anything was found in Axiom. Earlier releases were
-signed, and signing will come back when it's paid for again.
+Yes. Releases from V1.18.0 on are **not code-signed**, only because the certificate is a paid
+service that isn't being paid for right now. Windows shows its "unknown publisher" warning for any
+unsigned app; it doesn't mean anything was found in Axiom.
 
-What keeps it safe without a signature:
-- **All of the code is here.** You can read every line of what the app does.
-- **Releases are built by GitHub, not on a personal PC.** Each release is compiled, tested and
-  packaged by the public [Release workflow](.github/workflows/release.yml) straight from this
-  repository, and its logs are on the [Actions](https://github.com/YoMosa2009/Axiom/actions) page.
-- **You can check your download.** The release page lists a SHA-256 digest for every file. In
-  PowerShell, run `Get-FileHash` on the file you downloaded; it should print the same value.
-- **No admin rights.** Axiom installs only for your Windows account, and doesn't ask to change your
-  system.
-- **Updates come only from this repository's releases.** The in-app updater checks each download
-  against GitHub's own size and digest before it installs anything.
-
-You can also scan the file with Microsoft Defender or any antivirus before running it.
+- **The code is public**, and GitHub builds, tests and packages every release from it with the
+  [Release workflow](.github/workflows/release.yml). The logs are on the
+  [Actions](https://github.com/YoMosa2009/Axiom/actions) page.
+- **You can check your download.** The release page lists a SHA-256 digest for every file; in
+  PowerShell, `Get-FileHash` on your download should print the same value.
+- **No admin rights.** Axiom installs only for your Windows account.
+- **Updates come only from this repository's releases**, and each download is checked against
+  GitHub's size and digest before it installs.
 
 ---
 

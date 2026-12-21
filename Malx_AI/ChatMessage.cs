@@ -129,7 +129,8 @@ namespace Malx_AI
                 if (InvokeOnUiThreadIfRequired(() => ModelLabel = value))
                     return;
 
-                string normalized = value ?? string.Empty;
+                // Old chats saved retired model names; show the current one.
+                string normalized = OpenRouterChatService.MigrateLegacyModelLabel(value);
                 if (_modelLabel != normalized)
                 {
                     _modelLabel = normalized;

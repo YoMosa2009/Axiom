@@ -406,7 +406,8 @@ namespace Malx_AI
             get => _modelLabel;
             set
             {
-                _modelLabel = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+                // Old chats saved retired model names; show the current one.
+                _modelLabel = string.IsNullOrWhiteSpace(value) ? null : OpenRouterChatService.MigrateLegacyModelLabel(value.Trim());
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(RoleLabel));
             }

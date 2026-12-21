@@ -851,7 +851,7 @@ namespace Malx_AI.Agent
         private string? _pendingReasoning;
 
         /// <summary>
-        /// DeepSeek thinking mode (the Axiom Cloud subscription model and DeepSeek V4F 1017) expects the
+        /// DeepSeek thinking mode (DeepSeek 4.1F-1017, through Axiom Cloud or the user's own key) expects the
         /// assistant's reasoning_content back on the following requests of the same tool loop.
         /// Other families either ignore it or use signed formats Axiom does not carry, so the
         /// field is only sent where it is documented to matter.

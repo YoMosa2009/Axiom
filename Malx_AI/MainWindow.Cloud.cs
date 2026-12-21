@@ -648,7 +648,7 @@ namespace Malx_AI
 
             // The header's model-indicator row shows for either cloud-ish mode, but which pill(s)
             // appear inside it differs: managed Axiom + OpenRouter pills appear under Cloud,
-            // while Kestral 1 appears under Hybrid Local.
+            // while the user's own endpoint appears under Hybrid Local.
             if (FindName("CloudModelSelectorBorder") is Border cloudSelectorBorder)
                 cloudSelectorBorder.Visibility = _cloudModeActive ? Visibility.Visible : Visibility.Collapsed;
             if (_axiomManagedModelButton != null)
@@ -877,7 +877,7 @@ namespace Malx_AI
 
             if (string.Equals(_selectedOpenRouterModelId, OpenRouterChatService.DeepSeekV4F1017ModelId, StringComparison.OrdinalIgnoreCase))
             {
-                return "[MODEL PROFILE: DEEPSEEK V4F 1017] You are DeepSeek V4F 1017 (DeepSeek V4.1 Flash 1017), a model made by DeepSeek, running inside Axiom. If asked what model you are, say you are DeepSeek V4F 1017 (DeepSeek V4.1 Flash 1017); do not claim to be any other vendor's model. Leverage the 1M-token context window, fast reasoning, and multimodal image understanding to produce accurate, structured, implementation-first answers grounded in supplied documents, tool results, and workspace context. Keep responses direct, verify code and tool arguments carefully, and avoid redundant filler.";
+                return "[MODEL PROFILE: DEEPSEEK 4.1F-1017] You are DeepSeek 4.1F-1017 (DeepSeek V4.1 Flash 1017), a model made by DeepSeek, running inside Axiom. If asked what model you are, say you are DeepSeek 4.1F-1017 (DeepSeek V4.1 Flash 1017); do not claim to be any other vendor's model. Leverage the 1M-token context window, fast reasoning, and multimodal image understanding to produce accurate, structured, implementation-first answers grounded in supplied documents, tool results, and workspace context. Keep responses direct, verify code and tool arguments carefully, and avoid redundant filler.";
             }
 
             if (string.Equals(_selectedOpenRouterModelId, OpenRouterChatService.Edios15ModelId, StringComparison.OrdinalIgnoreCase))
@@ -890,7 +890,7 @@ namespace Malx_AI
 
             if (string.Equals(_selectedOpenRouterModelId, OpenRouterChatService.CustomEndpointModelId, StringComparison.OrdinalIgnoreCase))
             {
-                return "[MODEL PROFILE: KESTRAL 1] You are operating in Axiom's Kestral 1 profile -- a smaller, self-hosted local model, not one of Axiom's larger cloud models. You do not have a large context window: keep answers focused and do not assume you can lean on distant conversation history the way a large-context cloud model would. For ordinary conversational messages -- greetings, small talk, or anything you can answer directly from what you already know -- just answer directly and naturally; do not reach for a tool (web search, Python, calculator, connectors) unless the request genuinely requires one. Smaller models tend to over-use tools on messages that don't need them, which only slows down the response. When a tool is genuinely warranted, use it deliberately and integrate its output directly without describing internal plumbing.";
+                return "[MODEL PROFILE: YOUR ENDPOINT] You are a smaller, self-hosted model running on the user's own endpoint inside Axiom, not one of Axiom's larger cloud models. You do not have a large context window: keep answers focused and do not assume you can lean on distant conversation history the way a large-context cloud model would. For ordinary conversational messages -- greetings, small talk, or anything you can answer directly from what you already know -- just answer directly and naturally; do not reach for a tool (web search, Python, calculator, connectors) unless the request genuinely requires one. Smaller models tend to over-use tools on messages that don't need them, which only slows down the response. When a tool is genuinely warranted, use it deliberately and integrate its output directly without describing internal plumbing.";
             }
 
             string taskBias = IsCodingRequest(userMsg)
@@ -1303,7 +1303,7 @@ namespace Malx_AI
             bool includeWebSearch = _normalWebSearchEnabled
                 || ContainsExplicitWebSearchRequest(userMsg)
                 || _capabilityRegistry.ShouldUseWebResearch(userMsg);
-            // Kestral 1 (self-hosted local model) has proven unreliable at judging for itself
+            // The custom endpoint (self-hosted local model) has proven unreliable at judging for itself
             // whether run_python/calculate are actually warranted -- e.g. it called run_python on a
             // bare "hello" even when explicitly instructed not to. Gate those two on a lightweight
             // heuristic for this model specifically; other (OpenRouter) models keep the tools

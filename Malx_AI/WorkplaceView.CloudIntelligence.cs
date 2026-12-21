@@ -15,7 +15,7 @@ namespace Malx_AI
             if (_isHybridLocalCouncilSelected)
             {
                 // The fixed 32768-196608 clamp below is sized for real OpenRouter windows
-                // (131072+) -- its own floor alone would exceed Kestral 1's entire real window.
+                // (131072+) -- its own floor alone would exceed the custom endpoint's entire real window.
                 // Derive the budget from the same formula the wire request itself uses instead.
                 int builderMaxTokens = ResolveCloudCouncilRoleMaxTokens(CouncilRole.Builder, _activeCouncilRunContext ?? _lastRunContext);
                 return _openRouterChatService.GetPromptTokenBudgetForModel(effectiveModelId, builderMaxTokens);
@@ -156,7 +156,7 @@ namespace Malx_AI
 
             if (context.IsHybridLocalExecution)
             {
-                // Kestral 1's real window (OpenRouterChatService.CustomEndpointContextWindowTokens)
+                // The custom endpoint's real window (OpenRouterChatService.CustomEndpointContextWindowTokens)
                 // is a small fraction of a real OpenRouter model's -- keep roughly the same "reserve
                 // most of the window for other prompt content, document text gets what's left"
                 // ratio as the real-cloud branch below (~46% of window at ~4 chars/token), just

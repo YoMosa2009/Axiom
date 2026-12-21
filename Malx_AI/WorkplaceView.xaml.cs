@@ -473,7 +473,7 @@ namespace Malx_AI
                 string connectorToolNames = _mcpConnectorService?.IsAnyConnected() == true
                     ? ", connected @mention tools"
                     : string.Empty;
-                // Kestral 1 has proven overeager about tool use even when explicitly told not to
+                // The custom endpoint has proven overeager about tool use even when explicitly told not to
                 // bother for trivial cases -- this variant drops the "whenever you need... never
                 // guess" framing that pushes toward calling something on every turn, and relies on
                 // the tool-gating at the call site (only offering tools the turn actually looks like
@@ -1042,7 +1042,7 @@ namespace Malx_AI
 
             // Unconditional for real OpenRouter models. Gated for Hybrid Local (see the call site in
             // ExecuteCouncilRoleCloudAsync) -- that model has proven unreliable at judging for itself
-            // whether these are actually warranted, the same failure Normal Chat's Kestral 1 path
+            // whether these are actually warranted, the same failure Normal Chat's custom-endpoint path
             // already hit and fixed the same way.
             if (includeRunPython)
             {
@@ -1175,7 +1175,7 @@ namespace Malx_AI
         }
 
         // Fallback signals for tool gating below, mirroring the validated heuristic already shipped
-        // for Normal Chat's Kestral 1 path (MainWindow.Cloud.cs). Kept as a duplicate rather than a
+        // for Normal Chat's custom-endpoint path (MainWindow.Cloud.cs). Kept as a duplicate rather than a
         // shared utility since Council already has its own, more reliable primary signals
         // (runContext.PythonSandboxEligible / .IsCalculationTask) -- these only matter when those
         // haven't already decided the answer.
@@ -2806,7 +2806,7 @@ namespace Malx_AI
         private McpConnectorService? _mcpConnectorService;
         private bool _isCloudModeEnabled;
         // Sub-mode within cloud-ish Council execution: false = real OpenRouter, true = the
-        // self-hosted custom endpoint ("Kestral 1"). Independent of _isCloudModeEnabled itself,
+        // self-hosted custom endpoint. Independent of _isCloudModeEnabled itself,
         // which just means "not running the in-process local GGUF path."
         private bool _isHybridLocalCouncilSelected;
         private string _selectedWorkplaceCloudModelId = OpenRouterChatService.DeepSeekV4F1017ModelId;
@@ -8223,7 +8223,7 @@ namespace Malx_AI
 
         private static bool IsSmallLocalCouncilModel(string? modelNameOrPath, bool isCloudModeEnabled, bool isHybridLocal = false)
         {
-            // Kestral 1's whole purpose is being a small, self-hosted model -- it needs the same
+            // The custom endpoint's whole purpose is being a small, self-hosted model -- it needs the same
             // small-model prompt scaffolding a small local GGUF gets, arguably more than a real
             // (often much larger) OpenRouter model does.
             if (isHybridLocal)
@@ -16339,7 +16339,7 @@ namespace Malx_AI
                 {
                     // The "full window" / "half window" local-slider-free approach below assumes a
                     // real OpenRouter-sized window (131072+) with plenty of room left after output
-                    // reservation. Kestral 1's real window is a small fraction of that -- derive an
+                    // reservation. The custom endpoint's real window is a small fraction of that -- derive an
                     // actual input budget (window minus this role's real output reservation) instead
                     // of handing out the whole window as "input capacity".
                     string effectiveModelId = GetEffectiveCouncilModelId();
@@ -19984,7 +19984,7 @@ namespace Malx_AI
                 if (_isHybridLocalCouncilSelected)
                 {
                     // The fixed 32768-token reservation/floor below is sized for real OpenRouter
-                    // windows (131072+) and would exceed Kestral 1's entire real window. Reuse the
+                    // windows (131072+) and would exceed the custom endpoint's entire real window. Reuse the
                     // already-correct (for this model) usable-input-budget derivation instead.
                     int hybridUsableHistoryWindow = GetCloudCouncilInputBudgetTokens();
                     return Math.Max((int)MinRoleContext, (int)(hybridUsableHistoryWindow * 0.60));
@@ -20053,7 +20053,7 @@ namespace Malx_AI
                 {
                     string effectiveSummarizerModelId = GetEffectiveCouncilModelId();
                     string summaryInputText = summaryInput.ToString();
-                    // GetPromptTokenBudgetForModel is model-driven (resolves Kestral 1's small
+                    // GetPromptTokenBudgetForModel is model-driven (resolves the custom endpoint's small
                     // real window vs. a real OpenRouter model's large one), so this guard applies
                     // correctly regardless of hybrid state -- no need to gate it to Hybrid only,
                     // and plain cloud mode previously had no size guard on this input at all.

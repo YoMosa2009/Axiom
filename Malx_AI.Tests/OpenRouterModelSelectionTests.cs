@@ -12,7 +12,7 @@ public sealed class OpenRouterModelSelectionTests
         var service = new OpenRouterChatService();
 
         Assert.Equal("deepseek-v4f-1017", OpenRouterChatService.DeepSeekV4F1017ModelId);
-        Assert.Equal("DeepSeek V4F 1017", OpenRouterChatService.DeepSeekV4F1017ModelLabel);
+        Assert.Equal("DeepSeek 4.1F-1017 (your key)", OpenRouterChatService.DeepSeekV4F1017ModelLabel);
         Assert.Equal("deepseek/deepseek-v4.1-flash-1017", OpenRouterChatService.DeepSeekV4F1017ApiModelId);
 
         Assert.Contains(service.SelectableModels, m =>
@@ -29,13 +29,14 @@ public sealed class OpenRouterModelSelectionTests
             OpenRouterChatService.DeepSeekV4F1017ModelId,
             service.NormalizeSelectableModelId("DeepSeek V4F 1017"));
 
-        Assert.Equal("DeepSeek V4F 1017", service.ResolveModelLabel(OpenRouterChatService.DeepSeekV4F1017ModelId));
+        Assert.Equal("DeepSeek 4.1F-1017 (your key)", service.ResolveModelLabel(OpenRouterChatService.DeepSeekV4F1017ModelId));
         Assert.True(service.SupportsImageInput(OpenRouterChatService.DeepSeekV4F1017ModelId));
         Assert.Equal(1048576, service.GetApproximateContextWindowTokens(OpenRouterChatService.DeepSeekV4F1017ModelId));
-        Assert.Equal("DeepSeek V4F 1017", service.GetInferenceSettingsSnapshot(OpenRouterChatService.DeepSeekV4F1017ModelId).ModelLabel);
+        Assert.Equal("DeepSeek 4.1F-1017 (your key)", service.GetInferenceSettingsSnapshot(OpenRouterChatService.DeepSeekV4F1017ModelId).ModelLabel);
     }
 
     [Theory]
+    [InlineData("DeepSeek 4.1F-1017 (your key)")]
     [InlineData("threnody-1.0")]
     [InlineData("Threnody 1.0")]
     [InlineData("DeepSeek: DeepSeek V4.1 Flash")]
@@ -50,10 +51,24 @@ public sealed class OpenRouterModelSelectionTests
     }
 
     [Fact]
-    public void MigrateLegacyModelLabel_MapsThrenodyAndPassesOthersThrough()
+    public void OwnKeyAndAxiomCloudNamesStaySeparateModels()
     {
-        Assert.Equal("DeepSeek V4F 1017", OpenRouterChatService.MigrateLegacyModelLabel("Threnody 1.0"));
-        Assert.Equal("DeepSeek V4F 1017", OpenRouterChatService.MigrateLegacyModelLabel(" threnody 1.0 "));
+        // Same model, two ways to pay: a mix-up would bill the wrong account.
+        Assert.StartsWith(OpenRouterChatService.AxiomManagedModelLabel, OpenRouterChatService.DeepSeekV4F1017ModelLabel);
+        var service = new OpenRouterChatService();
+        Assert.Equal(OpenRouterChatService.DeepSeekV4F1017ModelLabel,
+            service.ResolveModelLabel(OpenRouterChatService.DeepSeekV4F1017ModelLabel));
+        Assert.Equal(OpenRouterChatService.AxiomManagedModelLabel,
+            service.ResolveModelLabel(OpenRouterChatService.AxiomManagedModelLabel));
+    }
+
+    [Fact]
+    public void MigrateLegacyModelLabel_MapsRetiredNamesAndPassesOthersThrough()
+    {
+        Assert.Equal("DeepSeek 4.1F-1017 (your key)", OpenRouterChatService.MigrateLegacyModelLabel("Threnody 1.0"));
+        Assert.Equal("DeepSeek 4.1F-1017 (your key)", OpenRouterChatService.MigrateLegacyModelLabel(" threnody 1.0 "));
+        Assert.Equal("DeepSeek 4.1F-1017 (your key)", OpenRouterChatService.MigrateLegacyModelLabel("DeepSeek V4F 1017"));
+        Assert.Equal("Your Endpoint", OpenRouterChatService.MigrateLegacyModelLabel("Kestral 1"));
         Assert.Equal("Edios 1.5", OpenRouterChatService.MigrateLegacyModelLabel("Edios 1.5"));
         Assert.Equal(string.Empty, OpenRouterChatService.MigrateLegacyModelLabel(null));
     }
