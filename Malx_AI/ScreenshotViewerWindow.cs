@@ -32,6 +32,9 @@ namespace Malx_AI
         private readonly StackPanel _penRow;
         private readonly Button _doneButton;
         private readonly Button _pencilButton;
+        private readonly Button _undoButton;
+        private readonly Button _redoButton;
+        private readonly StrokeCollection _redo = new();
         private bool _drawing;
         private readonly double _strokeWidth;
 
@@ -63,7 +66,12 @@ namespace Malx_AI
                 Width = image.PixelWidth,
                 Height = image.PixelHeight
             };
-            _ink.StrokeCollected += (_, _) => _doneButton!.Visibility = Visibility.Visible;
+            _ink.StrokeCollected += (_, _) =>
+            {
+                // A new mark ends what Redo could bring back.
+                _redo.Clear();
+                RefreshDrawingButtons();
+            };
             _surface = new Grid { Width = image.PixelWidth, Height = image.PixelHeight };
             _surface.Children.Add(new Image { Source = image, Stretch = Stretch.Fill });
             _surface.Children.Add(_ink);
@@ -74,9 +82,14 @@ namespace Malx_AI
                 Child = new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both, Child = _surface }
             };
 
-            _penRow = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 8, 0) };
+            _penRow = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed, Margin = new Thickness(6, 0, 0, 0) };
             foreach ((string name, Color color) in Pens)
                 _penRow.Children.Add(PenButton(name, color));
+            _undoButton = GlyphButton("\uE7A7", "Undo (Ctrl+Z)", Undo);
+            _redoButton = GlyphButton("\uE7A6", "Redo (Ctrl+Y)", Redo);
+            _undoButton.Margin = new Thickness(8, 0, 4, 0);
+            _penRow.Children.Add(_undoButton);
+            _penRow.Children.Add(_redoButton);
 
             _doneButton = new Button
             {
@@ -84,18 +97,24 @@ namespace Malx_AI
                 Visibility = Visibility.Collapsed,
                 Height = 32,
                 Padding = new Thickness(16, 0, 16, 0),
-                Margin = new Thickness(0, 0, 8, 0),
+                Margin = new Thickness(10, 0, 0, 0),
                 ToolTip = "Attach the marked-up screenshot to your message"
             };
             _doneButton.SetResourceReference(StyleProperty, "PremiumButtonStyle");
             _doneButton.Click += (_, _) => Finish();
 
+            // Labelled, not a bare icon: the owner had to hunt for an icon-only button.
+            var pencilContent = new StackPanel { Orientation = Orientation.Horizontal };
+            pencilContent.Children.Add(PencilIcon(null));
+            var drawLabel = new TextBlock { Text = "Draw", FontSize = 13, Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            drawLabel.SetResourceReference(TextBlock.ForegroundProperty, "NotebookTextBrush");
+            pencilContent.Children.Add(drawLabel);
             _pencilButton = new Button
             {
-                Width = 32,
                 Height = 32,
+                Padding = new Thickness(10, 0, 12, 0),
                 ToolTip = "Draw on the screenshot",
-                Content = PencilIcon(null),
+                Content = pencilContent,
                 Cursor = Cursors.Hand
             };
             _pencilButton.SetResourceReference(StyleProperty, "PanelToggleButtonStyle");
@@ -103,7 +122,7 @@ namespace Malx_AI
             _pencilButton.Click += (_, _) =>
             {
                 _drawing = !_drawing;
-                _pencilButton.Opacity = _drawing ? 1 : 0.85;
+                drawLabel.Text = _drawing ? "Stop drawing" : "Draw";
                 _penRow.Visibility = _drawing ? Visibility.Visible : Visibility.Collapsed;
                 if (_drawing)
                 {
@@ -116,15 +135,23 @@ namespace Malx_AI
                 }
             };
 
-            var tools = new StackPanel
+            // One toolbar, centred under the picture: Draw, then the pens, Undo and Redo once
+            // drawing, then Done once there is something to attach.
+            var toolRow = new StackPanel { Orientation = Orientation.Horizontal };
+            toolRow.Children.Add(_pencilButton);
+            toolRow.Children.Add(_penRow);
+            toolRow.Children.Add(_doneButton);
+            var tools = new Border
             {
-                Orientation = Orientation.Horizontal,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                Margin = new Thickness(0, 10, 0, 0)
+                Child = toolRow,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 12, 0, 0),
+                Padding = new Thickness(6),
+                CornerRadius = new CornerRadius(12),
+                BorderThickness = new Thickness(1)
             };
-            tools.Children.Add(_penRow);
-            tools.Children.Add(_doneButton);
-            tools.Children.Add(_pencilButton);
+            tools.SetResourceReference(Border.BackgroundProperty, "NotebookSurfaceBrush");
+            tools.SetResourceReference(Border.BorderBrushProperty, "NotebookBorderBrush");
 
             var column = new Grid { Margin = new Thickness(48, 40, 48, 32) };
             column.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -158,9 +185,16 @@ namespace Malx_AI
             MouseLeftButtonDown += (_, _) => Close();
             KeyDown += (_, e) =>
             {
+                bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+                bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
                 if (e.Key == Key.Escape)
                     Close();
+                else if (ctrl && e.Key == Key.Z && !shift)
+                    Undo();
+                else if (ctrl && (e.Key == Key.Y || (e.Key == Key.Z && shift)))
+                    Redo();
             };
+            RefreshDrawingButtons();
         }
 
         /// <summary>Opens the screenshot at <paramref name="source"/> (a file path or data: URL) over <paramref name="owner"/>.</summary>
@@ -240,6 +274,53 @@ namespace Malx_AI
             button.SetResourceReference(StyleProperty, "PanelToggleButtonStyle");
             AutomationProperties_SetName(button, name + " pen");
             button.Click += (_, _) => UsePen(color);
+            return button;
+        }
+
+        private void Undo()
+        {
+            if (_ink.Strokes.Count == 0)
+                return;
+            Stroke last = _ink.Strokes[^1];
+            _ink.Strokes.Remove(last);
+            _redo.Add(last);
+            RefreshDrawingButtons();
+        }
+
+        private void Redo()
+        {
+            if (_redo.Count == 0)
+                return;
+            Stroke next = _redo[^1];
+            _redo.Remove(next);
+            _ink.Strokes.Add(next);
+            RefreshDrawingButtons();
+        }
+
+        private void RefreshDrawingButtons()
+        {
+            _undoButton.IsEnabled = _ink.Strokes.Count > 0;
+            _redoButton.IsEnabled = _redo.Count > 0;
+            _undoButton.Opacity = _undoButton.IsEnabled ? 1 : 0.4;
+            _redoButton.Opacity = _redoButton.IsEnabled ? 1 : 0.4;
+            _doneButton.Visibility = _ink.Strokes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private Button GlyphButton(string glyph, string tip, Action action)
+        {
+            var icon = new TextBlock
+            {
+                Text = glyph,
+                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontSize = 14,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            icon.SetResourceReference(TextBlock.ForegroundProperty, "NotebookTextBrush");
+            var button = new Button { Width = 32, Height = 32, Margin = new Thickness(0, 0, 4, 0), ToolTip = tip, Content = icon, Cursor = Cursors.Hand };
+            button.SetResourceReference(StyleProperty, "PanelToggleButtonStyle");
+            AutomationProperties_SetName(button, tip);
+            button.Click += (_, _) => action();
             return button;
         }
 
