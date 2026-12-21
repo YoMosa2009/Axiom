@@ -30,7 +30,8 @@ namespace Malx_AI
         private static readonly TimeSpan ProviderDeadline = TimeSpan.FromSeconds(7);
         private static readonly TimeSpan EvidenceDeadline = TimeSpan.FromSeconds(6);
         private static readonly TimeSpan CurrentEvidenceDeadline = TimeSpan.FromSeconds(9);
-        private static readonly Regex TokenRegex = new(@"[A-Za-z0-9][A-Za-z0-9\.\+#_-]*", RegexOptions.Compiled);
+        // A leading dot is kept when a letter follows, so ".NET" stays ".NET" rather than "NET".
+        private static readonly Regex TokenRegex = new(@"(?:\.(?=[A-Za-z]))?[A-Za-z0-9][A-Za-z0-9\.\+#_-]*", RegexOptions.Compiled);
         private static readonly Regex QuotedPhraseRegex = new("\"(?<value>[^\"]{3,80})\"|'(?<value>[^']{3,80})'", RegexOptions.Compiled);
         private static readonly Regex WhitespaceRegex = new(@"\s+", RegexOptions.Compiled);
         private static readonly HttpClient Http = CreateHttpClient();
@@ -180,6 +181,95 @@ namespace Malx_AI
             if (string.IsNullOrWhiteSpace(normalizedPrompt))
                 return string.Empty;
 
+            return KeepQuotedPhrases(normalizedPrompt, KeepNamedTerms(normalizedPrompt, BuildFocusedNormalChatQueryCore(normalizedPrompt)));
+        }
+
+        // Names written with symbols (.NET, C#, C++, Node.js, ASP.NET) and the version that follows
+        // them. The phrase patterns stop at "." and the keyword pass reads words only, so
+        // "latest stable version of .NET" was searched as "stable version overview" and
+        // "what's new in C# 14" as "in" (found testing cloud mode, 2026-12-20).
+        private static readonly Regex NamedTermPattern = new(
+            @"(?<![\w.#+])(?:\.[A-Za-z][A-Za-z0-9]*|[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)+|[A-Za-z]{1,3}(?:#|\+\+))(?:\s+v?\d+(?:\.\d+)*)?(?![\w])",
+            RegexOptions.Compiled);
+
+        internal static string KeepNamedTerms(string prompt, string query)
+        {
+            query ??= string.Empty;
+            if (string.IsNullOrWhiteSpace(prompt))
+                return query;
+
+            var terms = NamedTermPattern.Matches(prompt)
+                .Select(m => m.Value.Trim())
+                // A file name or address ("report.pdf", "example.com") is kept by the usual path.
+                .Where(t => !Regex.IsMatch(t, @"\w\.(?:com|org|net|io|dev|ai|pdf|txt|md|json|csv|png|jpg)$", RegexOptions.IgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(3)
+                .ToList();
+            if (terms.Count == 0)
+                return query;
+
+            // A query that is only filler words left over ("in", "is finalised yet") is replaced.
+            string[] words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            bool onlyFiller = words.Length == 0 || words.All(w => TopicShiftStopWords.Contains(w.Trim('"')) || w.Length <= 2);
+            string rest = onlyFiller ? string.Empty : query;
+            // The names lead the query, so "stable version .NET" doesn't read as a company called
+            // Stable (it did, 2026-12-20), and a "latest" the question asked for is kept.
+            foreach (string term in terms)
+                rest = Regex.Replace(rest, @"(?<![\w.#+])" + Regex.Escape(term) + @"(?![\w#+])", " ", RegexOptions.IgnoreCase);
+            rest = Regex.Replace(rest, @"\s+", " ").Trim();
+            if (Regex.IsMatch(prompt, @"\b(?:latest|newest|current)\b", RegexOptions.IgnoreCase)
+                && !Regex.IsMatch(rest, @"\b(?:latest|newest|current)\b", RegexOptions.IgnoreCase))
+                rest = ("latest " + rest).Trim();
+            if (onlyFiller)
+            {
+                // Keep the meaningful words of the question around the names.
+                rest = string.Join(' ', Regex.Matches(prompt, @"[A-Za-z][A-Za-z']+")
+                    .Select(m => m.Value)
+                    .Where(w => w.Length > 2 && !TopicShiftStopWords.Contains(w))
+                    .Where(w => !terms.Any(t => t.Contains(w, StringComparison.OrdinalIgnoreCase)))
+                    .Take(6));
+            }
+            return (string.Join(' ', terms) + " " + rest).Trim();
+        }
+
+        // A phrase the user put in quotes is usually an exact name (a person, product or title).
+        // The keyword ranking below splits it into loose words or drops it, so searches came back
+        // about something else. Put each quoted phrase back, quoted, at the front.
+        internal static string KeepQuotedPhrases(string prompt, string query)
+        {
+            if (string.IsNullOrWhiteSpace(prompt))
+                return query ?? string.Empty;
+
+            List<string> phrases = Regex.Matches(prompt, "[\"\u201C]([^\"\u201C\u201D]{2,80})[\"\u201D]")
+                .Select(m => m.Groups[1].Value.Trim())
+                .Where(p => p.Length >= 2)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(3)
+                .ToList();
+            if (phrases.Count == 0)
+                return query ?? string.Empty;
+
+            string rest = query ?? string.Empty;
+            var prefix = new List<string>();
+            foreach (string phrase in phrases)
+            {
+                prefix.Add("\"" + phrase + "\"");
+                rest = Regex.Replace(rest, "\"?" + Regex.Escape(phrase) + "\"?", " ", RegexOptions.IgnoreCase);
+            }
+
+            HashSet<string> phraseWords = phrases
+                .SelectMany(p => p.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            string remaining = string.Join(' ', rest
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Where(w => !phraseWords.Contains(w.Trim('"'))));
+
+            return (string.Join(' ', prefix) + " " + remaining).Trim();
+        }
+
+        private string BuildFocusedNormalChatQueryCore(string normalizedPrompt)
+        {
+
             if (TryBuildQuestionFocusedQuery(normalizedPrompt, out string focusedQuery, out _))
                 return focusedQuery;
 
@@ -260,6 +350,8 @@ namespace Malx_AI
                 ? CurrentSearchDeadline
                 : SearchDeadline);
             CancellationToken searchToken = searchTimeout.Token;
+            List<SearchResult>? partialResults = null;
+            SearchIntent? partialIntent = null;
 
             try
             {
@@ -280,6 +372,8 @@ namespace Malx_AI
 
                 List<SearchResult> relevanceFiltered = FilterResultsByRelevance(fetchedResults, intent, originalMessage);
                 relevanceFiltered = PrioritizeFreshResults(relevanceFiltered, intent);
+                partialResults = relevanceFiltered.Count > 0 ? relevanceFiltered : fetchedResults;
+                partialIntent = intent;
                 List<SearchResult> extractedResults = await FetchExtractedPageResultsAsync(relevanceFiltered, intent, searchToken).ConfigureAwait(false);
                 if (extractedResults.Count == 0)
                     return "No web results were found.";
@@ -294,12 +388,30 @@ namespace Malx_AI
             }
             catch (OperationCanceledException)
             {
-                return "Web search timed out.";
+                return FormatPartialResultsOrTimeout(partialResults, partialIntent);
             }
             catch (Exception ex)
             {
                 return "Web search unavailable: " + ex.Message;
             }
+        }
+
+        // When reading the pages runs out of time, the search engines' own snippets are still
+        // useful evidence. Returning them beats telling the model the search failed outright.
+        private static string FormatPartialResultsOrTimeout(List<SearchResult>? results, SearchIntent? intent)
+        {
+            if (results == null || results.Count == 0 || intent == null)
+                return "Web search timed out.";
+
+            List<SearchResult> snippetsOnly = results
+                .Where(r => !string.IsNullOrWhiteSpace(r.Snippet) || !string.IsNullOrWhiteSpace(r.Title))
+                .Take(MaxResultCount)
+                .ToList();
+            if (snippetsOnly.Count == 0)
+                return "Web search timed out.";
+
+            return "(Search engine snippets only: reading the pages timed out.)\n"
+                + FormatSourcesBlock(snippetsOnly, intent, includeFreshnessLabel: true);
         }
 
         public async Task<string> SearchTopSnippetsAsync(string query, CancellationToken token)
@@ -312,6 +424,8 @@ namespace Malx_AI
                 ? CurrentSearchDeadline
                 : SearchDeadline);
             CancellationToken searchToken = searchTimeout.Token;
+            List<SearchResult>? partialResults = null;
+            SearchIntent? partialIntent = null;
 
             try
             {
@@ -329,6 +443,8 @@ namespace Malx_AI
                     return "No web results were found.";
 
                 selected = PrioritizeFreshResults(selected, intent);
+                partialResults = selected;
+                partialIntent = intent;
                 List<SearchResult> extractedResults = await FetchExtractedPageResultsAsync(selected, intent, searchToken).ConfigureAwait(false);
                 if (extractedResults.Count == 0)
                     return "No web results were found.";
@@ -343,7 +459,7 @@ namespace Malx_AI
             }
             catch (OperationCanceledException)
             {
-                return "Web search timed out.";
+                return FormatPartialResultsOrTimeout(partialResults, partialIntent);
             }
             catch (Exception ex)
             {
@@ -409,16 +525,46 @@ namespace Malx_AI
 
             providers.Add(SearchBingRssAsync);
 
+            // A search engine that just hung is skipped for a few minutes, unless every one has.
+            DateTime now = DateTime.UtcNow;
+            List<Func<string, CancellationToken, Task<List<SearchResult>>>> ready = providers
+                .Where(provider => !SlowProviders.IsCoolingDown(provider.Method.Name, now))
+                .ToList();
+            if (ready.Count > 0)
+                providers = ready;
+
             Task<List<SearchResult>>[] tasks = providers
                 .Select(provider => RunTimedProviderAsync(provider, query, token))
                 .ToArray();
 
-            List<SearchResult>[] providerResults = await Task.WhenAll(tasks).ConfigureAwait(false);
-            return providerResults
-                .SelectMany(results => results)
+            // Once one engine has answered, the others get a short grace instead of their full
+            // deadline. On 2026-12-20 DuckDuckGo hung on every request while Bing answered in
+            // 0.4 s; waiting the full 7 s per round used up the whole search time, so a question
+            // about .NET came back "no usable results".
+            var pending = new List<Task<List<SearchResult>>>(tasks);
+            while (pending.Count > 0)
+            {
+                Task<List<SearchResult>> finished = await Task.WhenAny(pending).ConfigureAwait(false);
+                pending.Remove(finished);
+                if (finished.IsCompletedSuccessfully && finished.Result.Count > 0 && pending.Count > 0)
+                {
+                    await Task.WhenAny(Task.WhenAll(pending), Task.Delay(ProviderGrace, token)).ConfigureAwait(false);
+                    break;
+                }
+            }
+            token.ThrowIfCancellationRequested();
+
+            // Provider order is kept so ranking tie-breaks stay stable; engines still running
+            // finish (or time out) in the background and are dropped.
+            return tasks
+                .Where(task => task.IsCompletedSuccessfully)
+                .SelectMany(task => task.Result)
                 .Take(MaxResultsPerQuery)
                 .ToList();
         }
+
+        private static readonly TimeSpan ProviderGrace = TimeSpan.FromSeconds(1.5);
+        internal static readonly SearchProviderCooldown SlowProviders = new();
 
         private async Task<List<SearchResult>> FetchExtractedPageResultsAsync(IReadOnlyList<SearchResult> results, SearchIntent intent, CancellationToken token)
         {
@@ -448,11 +594,18 @@ namespace Malx_AI
             try
             {
                 List<SearchResult> results = await provider(query, timeoutTokenSource.Token).ConfigureAwait(false);
+                SlowProviders.RecordAnswered(provider.Method.Name);
                 return results.Take(MaxResultsPerQuery).ToList();
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                throw;
+                // Nobody waits for this task once the search has moved on: return, don't throw.
+                return new List<SearchResult>();
+            }
+            catch (OperationCanceledException)
+            {
+                SlowProviders.RecordTimedOut(provider.Method.Name, DateTime.UtcNow);
+                return new List<SearchResult>();
             }
             catch
             {
@@ -467,7 +620,8 @@ namespace Malx_AI
             string host = GetHostName(result.Url);
             bool structuredFeedSnippet = LooksLikeStructuredFeedSnippet(snippet);
 
-            if (index < MaxEvidenceFetchCount && !ShouldSkipPageEvidenceFetch(host, structuredFeedSnippet))
+            if (index < MaxEvidenceFetchCount && !ShouldSkipPageEvidenceFetch(host, structuredFeedSnippet)
+                && IsPublicWebAddress(result.Url))
             {
                 PageEvidence pageEvidence = await TryFetchPageEvidenceAsync(result.Url, result.Title, intent, token).ConfigureAwait(false);
                 if (ShouldReplaceSnippetWithFetchedEvidence(snippet, pageEvidence.Text, intent, result.Title, host))
@@ -692,6 +846,7 @@ namespace Malx_AI
             string query = BuildQueryText(queryTerms, selectedSentence, currentInfo, docs, release, news);
             if (string.IsNullOrWhiteSpace(query))
                 query = normalizedPrompt;
+            query = KeepQuotedPhrases(normalizedPrompt, query);
 
             return new SearchIntent(query, normalizedPrompt, currentInfo, docs, release, news, queryTerms);
         }
@@ -925,7 +1080,7 @@ namespace Malx_AI
             string target = string.Empty;
 
             Match infoAbout = Regex.Match(normalized,
-                @"\b(?:latest|current|recent|new|newest|updated)?\s*(?:information|info|details|updates?|news|articles?|reports?)\s+(?:about|on|regarding|for)\s+(?<subject>[^?.,;]{2,160})",
+                @"\b(?:latest|current|recent|new|newest|updated)?\s*(?:information|info|details|updates?|news|articles?|reports?)\s+(?:about|on|regarding|for)\s+(?<subject>(?:[^?.,;]|\.(?=\w)){2,160})",
                 RegexOptions.IgnoreCase);
             if (infoAbout.Success)
             {
@@ -936,7 +1091,7 @@ namespace Malx_AI
             if (string.IsNullOrWhiteSpace(subject))
             {
                 Match latestOn = Regex.Match(normalized,
-                    @"\b(?:what'?s\s+)?(?:the\s+)?(?:latest|current|recent|newest)\s+(?:on|about|regarding|for)\s+(?<subject>[^?.,;]{2,160})",
+                    @"\b(?:what'?s\s+)?(?:the\s+)?(?:latest|current|recent|newest)\s+(?:on|about|regarding|for)\s+(?<subject>(?:[^?.,;]|\.(?=\w)){2,160})",
                     RegexOptions.IgnoreCase);
                 if (latestOn.Success)
                 {
@@ -946,7 +1101,7 @@ namespace Malx_AI
             }
 
             Match doesTo = Regex.Match(normalized,
-                @"\bwhat\s+(?:does|do|did)\s+(?<subject>.+?)\s+(?<relation>do(?:es)?\s+to|do\s+for|mean\s+for|cause\s+in|cause\s+to)\s+(?<target>[^?.,;]{2,120})",
+                @"\bwhat\s+(?:does|do|did)\s+(?<subject>.+?)\s+(?<relation>do(?:es)?\s+to|do\s+for|mean\s+for|cause\s+in|cause\s+to)\s+(?<target>(?:[^?.,;]|\.(?=\w)){2,120})",
                 RegexOptions.IgnoreCase);
             if (string.IsNullOrWhiteSpace(subject) && doesTo.Success)
             {
@@ -958,7 +1113,7 @@ namespace Malx_AI
             if (string.IsNullOrWhiteSpace(subject))
             {
                 Match affect = Regex.Match(normalized,
-                    @"\b(?:what|how)\s+(?:does|do|did|can|could|would|will)\s+(?<subject>.+?)\s+(?<relation>affect|impact|change|influence|interact\s+with|work\s+with|react\s+with|relate\s+to)\s+(?<target>[^?.,;]{2,120})",
+                    @"\b(?:what|how)\s+(?:does|do|did|can|could|would|will)\s+(?<subject>.+?)\s+(?<relation>affect|impact|change|influence|interact\s+with|work\s+with|react\s+with|relate\s+to)\s+(?<target>(?:[^?.,;]|\.(?=\w)){2,120})",
                     RegexOptions.IgnoreCase);
                 if (affect.Success)
                 {
@@ -971,7 +1126,7 @@ namespace Malx_AI
             if (string.IsNullOrWhiteSpace(subject))
             {
                 Match explainRelation = Regex.Match(normalized,
-                    @"\b(?:explain|describe)\s+(?:the\s+)?(?<relation>relationship|relation|connection|interaction|effect|impact)\s+(?:between|of)\s+(?<subject>.+?)\s+(?:and|on|to|with)\s+(?<target>[^?.,;]{2,120})",
+                    @"\b(?:explain|describe)\s+(?:the\s+)?(?<relation>relationship|relation|connection|interaction|effect|impact)\s+(?:between|of)\s+(?<subject>.+?)\s+(?:and|on|to|with)\s+(?<target>(?:[^?.,;]|\.(?=\w)){2,120})",
                     RegexOptions.IgnoreCase);
                 if (explainRelation.Success)
                 {
@@ -984,12 +1139,15 @@ namespace Malx_AI
             if (string.IsNullOrWhiteSpace(subject))
             {
                 Match definition = Regex.Match(normalized,
-                    @"\b(?:what\s+(?:is|are|was|were)|define|explain|describe)\s+(?<subject>[^?.,;]{2,140})",
+                    @"\b(?:what\s+(?:is|are|was|were)|define|explain|describe)\s+(?<subject>(?:[^?.,;]|\.(?=\w)){2,140})",
                     RegexOptions.IgnoreCase);
                 if (definition.Success)
                 {
                     subject = CleanFocusPhrase(definition.Groups["subject"].Value);
-                    relation = "overview";
+                    // "What is the latest version of X" asks for a fact, not an overview of X.
+                    relation = Regex.IsMatch(subject, @"\b(?:latest|current|newest|version|release|price|cost|date|population|score)\b", RegexOptions.IgnoreCase)
+                        ? string.Empty
+                        : "overview";
                 }
             }
 
@@ -1023,7 +1181,7 @@ namespace Malx_AI
                 return string.Empty;
 
             cleaned = Regex.Replace(cleaned,
-                @"\b(?:in general|generally|exactly|actually|basically|overall|main focus|the main focus|my prompt|this prompt|this question|the question)\b",
+                @"\b(?:in general|generally|exactly|actually|basically|overall|right now|main focus|the main focus|my prompt|this prompt|this question|the question)\b",
                 " ",
                 RegexOptions.IgnoreCase);
             cleaned = Regex.Replace(cleaned, @"^(?:the|a|an|about|of|to|for|on|with)\s+", string.Empty, RegexOptions.IgnoreCase);
@@ -1330,7 +1488,7 @@ namespace Malx_AI
                     .Select((item, index) => new SearchResult(
                         CleanText(item.Element("title")?.Value),
                         TruncateSnippet(CleanText(item.Element("description")?.Value)),
-                        CleanText(item.Element("link")?.Value),
+                        UnwrapBingRedirect(CleanText(item.Element("link")?.Value)),
                         index,
                         TryParseDate(item.Element("pubDate")?.Value)))
                     .Where(result => !string.IsNullOrWhiteSpace(result.Title)
@@ -2192,13 +2350,57 @@ namespace Malx_AI
             if (string.IsNullOrWhiteSpace(href))
                 return string.Empty;
 
+            if (href.StartsWith("/ck/a", StringComparison.OrdinalIgnoreCase))
+                href = "https://www.bing.com" + href;
+
             if (Uri.TryCreate(href, UriKind.Absolute, out Uri? absoluteUri))
-                return absoluteUri.ToString();
+                return UnwrapBingRedirect(absoluteUri.ToString());
 
             if (href.StartsWith("//", StringComparison.Ordinal))
-                return "https:" + href;
+                return UnwrapBingRedirect("https:" + href);
 
             return string.Empty;
+        }
+
+        // Bing wraps result links as https://www.bing.com/ck/a?...&u=a1<base64url>&ntb=1.
+        // Opening that wrapper fetches a Bing script page, not the article, so page evidence
+        // was always empty for Bing results. Decode it back to the real address.
+        internal static string UnwrapBingRedirect(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url)
+                || !Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
+                || !uri.Host.EndsWith("bing.com", StringComparison.OrdinalIgnoreCase)
+                || !uri.AbsolutePath.StartsWith("/ck/a", StringComparison.OrdinalIgnoreCase))
+            {
+                return url ?? string.Empty;
+            }
+
+            foreach (string part in uri.Query.TrimStart('?').Split('&'))
+            {
+                if (!part.StartsWith("u=", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                string value = Uri.UnescapeDataString(part[2..]);
+                if (value.Length > 2 && value.StartsWith("a1", StringComparison.Ordinal))
+                    value = value[2..];
+
+                string base64 = value.Replace('-', '+').Replace('_', '/');
+                base64 = base64.PadRight(base64.Length + ((4 - base64.Length % 4) % 4), '=');
+                try
+                {
+                    string decoded = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(base64));
+                    if (Uri.TryCreate(decoded, UriKind.Absolute, out Uri? target)
+                        && (target.Scheme == Uri.UriSchemeHttps || target.Scheme == Uri.UriSchemeHttp))
+                    {
+                        return target.ToString();
+                    }
+                }
+                catch (FormatException)
+                {
+                }
+            }
+
+            return url;
         }
 
         private static string TruncateSnippet(string text)
@@ -2635,6 +2837,45 @@ namespace Malx_AI
             return Regex.Replace(normalized, @"[^a-z0-9]", string.Empty);
         }
 
+        /// <summary>
+        /// A search result is someone else's link. Never fetch one that points at this machine
+        /// or the local network (a router page, a dev server, a cloud metadata address).
+        /// </summary>
+        internal static bool IsPublicWebAddress(string? url)
+        {
+            if (string.IsNullOrWhiteSpace(url)
+                || !Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
+                || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+                return false;
+
+            string host = uri.IdnHost.TrimEnd('.');
+            if (uri.IsLoopback
+                || host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
+                || host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
+                || host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase)
+                || !host.Contains('.'))
+                return false;
+
+            if (System.Net.IPAddress.TryParse(uri.Host.Trim('[', ']'), out System.Net.IPAddress? ip))
+            {
+                if (ip.IsIPv4MappedToIPv6)
+                    ip = ip.MapToIPv4();
+                if (System.Net.IPAddress.IsLoopback(ip) || ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6UniqueLocal)
+                    return false;
+                byte[] b = ip.GetAddressBytes();
+                if (b.Length == 4
+                    && (b[0] == 10 || b[0] == 127 || b[0] == 0
+                        || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
+                        || (b[0] == 192 && b[1] == 168)
+                        || (b[0] == 169 && b[1] == 254)
+                        || (b[0] == 100 && b[1] >= 64 && b[1] <= 127)))
+                    return false;
+            }
+
+            return true;
+        }
+
         private static bool ShouldSkipPageEvidenceFetch(string host, bool structuredFeedSnippet)
         {
             // Never skip — aggregator-host URLs (e.g. news.google.com) redirect via HttpClient's
@@ -2993,6 +3234,36 @@ namespace Malx_AI
         private static string BuildCacheKey(string scope, string query)
         {
             return CacheVersionPrefix + CacheGenerationPrefix + scope + query;
+        }
+    }
+
+    /// <summary>
+    /// Search engines that hung (ran out their whole deadline) are left out for a few minutes, so
+    /// one stuck engine doesn't cost every search its full wait.
+    /// </summary>
+    internal sealed class SearchProviderCooldown
+    {
+        public static readonly TimeSpan CoolDownFor = TimeSpan.FromMinutes(3);
+
+        private readonly Dictionary<string, DateTime> _timedOut = new(StringComparer.Ordinal);
+        private readonly object _gate = new();
+
+        public void RecordTimedOut(string provider, DateTime nowUtc)
+        {
+            lock (_gate)
+                _timedOut[provider] = nowUtc;
+        }
+
+        public void RecordAnswered(string provider)
+        {
+            lock (_gate)
+                _timedOut.Remove(provider);
+        }
+
+        public bool IsCoolingDown(string provider, DateTime nowUtc)
+        {
+            lock (_gate)
+                return _timedOut.TryGetValue(provider, out DateTime at) && nowUtc - at < CoolDownFor;
         }
     }
 }

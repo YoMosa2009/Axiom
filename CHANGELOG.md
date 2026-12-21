@@ -1,5 +1,196 @@
 # Changelog
 
+## [V1.18.0] - 2026-12-21
+
+Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
+
+### Added
+
+- **Rewind.** Hover over one of your Workplace messages and press Rewind to go back to before it: put back the
+  files the agent changed since, remove the conversation from there on, or both. A confirm step lists the files
+  first; files you edited yourself since are left alone. Works after restarting Axiom.
+- **You see when Axiom compacts.** A long task now shows a "Compacting context" line in the chat while Axiom makes
+  room, then how much it saved, and the agent carries on with your task by itself. A model that says the request is
+  too long no longer ends the task: Axiom compacts and tries again.
+- **Build checks.** In Auto mode, before the agent says it is done, Axiom runs your project's own build or type
+  check (dotnet build, npm typecheck or tsc, cargo check, go build, ruff) and gives the agent the errors to fix,
+  up to three rounds. The run card shows each check.
+- **A map of your project.** The agent starts with a short, ranked list of your project's main files and what
+  they define, so it finds the right place sooner.
+- **Goals.** Type `/goal` and a bigger task (or pick "Set a goal…" in the + menu), and Axiom works on it over
+  several runs until it is done, needs you, or stops making progress. A bar above the message box shows progress,
+  with Pause and Resume. A goal that was running when Axiom closed comes back paused.
+- **Review changes with comments.** "Review" on a run's changes opens a diff where you click a line (or Shift+click
+  a range) to leave a comment. Send them all at once and the agent fixes them and answers each one.
+- **Axiom asks when it needs to.** When a Workplace task is unclear in a way that matters, Axiom now asks you on a
+  question card with a few choices, its recommendation first, or room for your own answer, and waits. It looks things
+  up before asking, never asks for permission to continue, and asks at most once per task on Light and Medium effort
+  (twice on High and Extra High, three times on Ultra). "Let Axiom decide" uses its recommendation.
+- **Free cloud trial.** New accounts can start a free $1 trial of Axiom's cloud models, valid for 30 days.
+- **@ComputerUse chat panel.** Follow the run as a conversation, add a message while it works, or stop it. A
+  new pointer and a glow around the screen, in your theme's colour, show when Axiom is in control.
+- **Workplace chat reads like a conversation.** The model's answers are plain text in your theme's colours, with
+  no bubble; the time and Copy show when you hover. When the model returns its reasoning, a collapsed "Thought for
+  …" row above the answer opens to show it. Normal Chat answers are plain text too, and your own messages are
+  only as wide as what you typed. While the model thinks, its thinking fills in live instead of a bare timer.
+- **No more Setup panel in Workplace.** Workplace always works as the agent, so the Computer Agent on/off switch is
+  gone. Choose the model from the list at the top (including a local model file), and the folder, approval and
+  attachments from the + menu.
+- **Easier to read.** Messages and answers use a larger text size in both chats (Workplace 14, Chat 15.5), and
+  your message bubbles have a little more room around the text.
+- **Cleaner Chat.** The model name and a slim context meter share one quiet line at the top instead of a card, and the
+  edit and copy buttons for your messages sit under the bubble and appear on hover. Messages have more even spacing.
+- **A narrower conversation.** Workplace's conversation (700 px) and the chat boxes are capped at a comfortable reading width,
+  so your messages and the model's answers no longer sit far apart on wide windows.
+- **Talk to @ComputerUse.** Turn on the mic in the Computer Use panel and speak while it works: give updates,
+  add tasks or ask questions. Questions get a spoken answer, "stop" ends the run, and tasks you add run next
+  instead of being dropped. After a task it keeps listening for a few minutes for the next one. Uses Axiom's
+  built-in speech model, so it works offline.
+- **@ComputerUse clicks the right control more often.** The model now sees the controls your task names, such
+  as a colour swatch or a menu, even in apps with many buttons, and no longer zooms the app when it means to
+  look closer.
+- **@ComputerUse panel.** Stop now sits next to Send, and checks fold into one row you can open.
+- **12 themes.** Switching theme now repaints the whole app at once, including windows and messages opened later.
+- **Several look-ups in one step.** Cloud models can run up to six searches, calculations or file reads in one
+  request, and a later one can use an earlier result. The Workplace agent can also read several files at once.
+- **Your rules stick.** Instructions like "don't use tables" or "keep it short" from earlier in a chat are
+  remembered for the rest of it, even after the older messages are trimmed.
+- **Pages checked before you see them.** A page or SVG made in Project Canvas is checked for being cut off,
+  broken or full of placeholders, and fixed once. A page that shows script errors or scrolls sideways is
+  fixed once more.
+- Project Canvas: an expand button, a better fit for the requested size, and real PDF export.
+- A thinking trace that shows the model's reasoning as it works.
+
+### Changed
+
+- **Voice typing.** A microphone button in the Chat and Workplace composers turns speech into text in the prompt
+  box as you talk. It uses speech models built into Axiom (Whisper) that run on your PC and come with the app, so it
+  works offline and needs no Windows speech settings. It levels quiet microphones and handles room noise, uses your
+  graphics card when there is one (Intel, AMD or NVIDIA), and on a PC fast enough finishes each sentence with a more
+  accurate model. The button lights up in your theme's accent while listening and plays a short sound when it starts
+  and stops. Sending the prompt stops it.
+- **Small tasks finish sooner in Workplace.** Extra step budgets and run time now follow the effort level: Medium
+  gets one extra budget, not three. An agent that keeps re-tuning the same file after it works is asked to wrap
+  up, then stopped with a summary. It also reads and edits files with Axiom's built-in tools instead of slow
+  PowerShell commands.
+- **3D in Project Canvas.** three.js is built into Axiom, so 3D scenes made in Chat or Workplace render in Project
+  Canvas offline. An HTML page opened from disk also loads the scripts, textures and models stored next to it.
+- **A cleaner, more Axiom-looking app.** Confirmations and errors now open in Axiom's own dialog instead of the grey
+  Windows box. Headings use Axiom's own typeface, the title bar names the chat you have open, the empty chat says
+  what you can do, and list rows highlight the same way everywhere.
+- **Axiom remembers your projects.** In Workplace, the agent keeps short notes about each project between sessions,
+  such as how to build it or a preference you stated. Only a one-line index goes into each run, and a note is read only
+  when it matters, so long-term use stays cheap. Keys, tokens and passwords are never saved.
+- Cloud chats send the same tool list on every message, which lets providers reuse their cached copy of the
+  prompt. With many connectors connected, their tools load only when a search needs them.
+- Workplace's task brief now says when the work counts as done, keeps your exact words when the goal had to be
+  shortened, and carries the rules you set earlier in the chat.
+- Connector actions that send, create or publish something now ask you first, and new items are private by default.
+- Models that keep getting one tool wrong now get a short reminder about it.
+- After a click in the agent's background browser, the agent gets only what changed on the page.
+
+### Fixed
+
+- **Follow-up messages in Workplace start faster on Hybrid Local and other servers that cache prompts.** The
+  project map moved out of the part of the prompt that stays the same, so your server reuses it instead of reading
+  the whole prompt again on every message (about 8 s instead of 16 to 20 s on a 30B model).
+- **The Workplace agent gets its "finish the whole task" instructions.** They were added too late to reach the
+  model, so it could stop early to report progress.
+- **Web search answers again when a search engine hangs.** DuckDuckGo stopped answering for a while, and Axiom
+  waited out its full time on every search, so questions came back with "no usable results". Axiom now goes with
+  the engines that answered and skips one that hangs for a few minutes.
+- **Web search keeps names like .NET, C# and C++.** They were dropped from the search, so "the latest version of
+  .NET" searched for something else.
+- **A reply says which model wrote it.** When the chosen cloud model is busy and another one answers, the reply now
+  says so, for example "Hepha 2.5 Coder · Edios 1.5 was busy".
+- **A new Workplace session keeps your model.** It used to start with no model chosen, and Send then did nothing;
+  now it keeps the model you were using, and Send without a model says to pick one.
+- **Undo comes back for an earlier run.** After you undo a later run that changed the same files, the earlier run
+  can be undone again.
+- **@ComputerUse says when the model can't see screenshots.** When the model's provider has just refused images,
+  Computer Use tells you before it starts instead of sending your screen and failing.
+- **The Web button in Chat works with screen readers.**
+- **A Workplace task that only planned now gets started.** Some models spent a whole step thinking (one spent
+  7.5 minutes designing an app), ran out of room before taking any action, and then started the same plan again.
+  Now a step that ends with only thinking hands the model back where its thinking ended, and it is told to treat
+  that as decided and take the first step. Cloud models also have a thinking budget per step, set by the effort
+  level. Hybrid Local steps are never cut off mid-thought: your server would keep generating the abandoned request
+  and the next step would wait behind it, so the server's own output limit ends a long step instead.
+- **Hybrid Local servers are asked for low thinking in every form they understand** (both enable_thinking and
+  reasoning_effort) when thinking is off, and a stalled request is no longer sent a second time straight away.
+- **A long file write is no longer thrown away.** A model writing a whole app in one go could hit its output limit
+  and lose all of it. Now the complete lines are kept and the model is told the file is incomplete and to continue
+  it in parts. Only new files and appends, never edits.
+- **Workplace's "what it's doing now" line keeps up.** It used to change once per step, after the model had
+  finished the whole step, so a step the model thought about for minutes showed the same line the whole time. It
+  now follows the model's thinking as it arrives (a whole sentence at a time, at most every few seconds). The
+  status no longer says it is waiting for the server while the model is visibly thinking.
+- **A clearer list of what the model did.** The column of green check marks is now one line that sums up the
+  run ("Thought 2 times, Edited 1 file, Ran 3 commands") and opens to a row per step, each with an icon for its
+  kind (thinking, command, file read, edit, search, web). Thinking rows open to that step's thinking, and the
+  list can be opened and closed while the model works and after it finishes.
+- **Open the agent's screenshots up close and mark them up.** Click a screenshot in Workplace, or a "Took a
+  screenshot" step, to see it full size. Draw, in the toolbar centred under it, gives a red, yellow and blue pen
+  with Undo and Redo (Ctrl+Z, Ctrl+Y); once you have drawn, Done attaches the marked-up picture to your message
+  (remove it with its x).
+- **Axiom checks whether a free cloud model is up.** The model menus in both chats mark a model "down" or
+  "unstable" when OpenRouter's own uptime figures show its provider failing, with the figures in the tooltip.
+  Computer Use stops before it starts when its model is down, and Workplace warns before a run.
+- **Undo any earlier Workplace run**, not just the latest, as long as no later run changed the same files.
+- **Small models that only plan get moving.** After a step spent planning without acting, the next request asks
+  the model for a tool call outright instead of only reminding it.
+- **Lighter screenshots for the agent.** Screenshots go to the model as JPEG instead of PNG, several times smaller
+  to upload and decode; the saved file is still a PNG.
+- **Fewer repeated checks of a Hybrid Local server.** Its details are re-read at most every 10 minutes, and
+  addresses it answered "not found" are not asked again. Testing the connection still checks everything.
+- **Workplace works on the C: drive when no folder is chosen.** A new conversation no longer stops with
+  "Agent Access needs a place to work"; with no project folder selected, the agent works in the Windows drive
+  (normally C:\\). Choose a folder to confine it, or the whole computer to go further.
+- **Clearer errors when a model's provider fails.** The message now includes the provider's own reason and says
+  when the failure came on a request with an image, since some providers fail on images while text still works.
+- **Hepha 2.5 Coder and Edios 1.5 run on models that are up, and both read images.** Hepha's model (NVIDIA
+  Nemotron 3 Ultra, free) had stopped answering on OpenRouter, and Edios's (Google Gemma 4 31B, free) kept being
+  rate-limited. Hepha now runs on NVIDIA Nemotron 3.5 Super VL and Edios on Google Gemma 4 26B A4B, both free.
+- **Skills are used by judgement on capable models.** With a cloud, Hybrid Local or 10B+ local model, attached
+  Skills reach the model by subject rather than only when the message contains one of their words (a UI Skill
+  applies when it builds any interface), and the model is told that guidance Skills are knowledge to follow, not
+  app actions. Skills that do not fit in the prompt can be read with a new use_skill tool in Normal Chat.
+  Workplace Single Model now gets the Skills themselves, not just their names. Smaller models are unchanged.
+- **A narrower Project Canvas beside Normal Chat.** The side panel takes about 30% of the chat (at most 460 px)
+  instead of 40% (up to 640 px). In both chats the canvas has no boxes or tinted edge any more, only a thin line in
+  the theme's border colour between it and the chat. Its Preview button and the Copy source / Save row are gone:
+  Source switches between the source and the preview, and right-clicking the header copies or saves.
+  Expand still gives it most of the window.
+- **Screenshots no longer slow down the next step on Hybrid Local.** Each new screenshot used to make Axiom
+  drop an older one from the conversation, which changed its middle, so a self-hosted server had to read
+  everything after that point again (steps of up to 7.5 minutes on a 30B model). Up to 4 screenshots now stay
+  as they are, and older ones are dropped together only after that. Servers and providers that reuse what they
+  already read benefit the same way. Each step's log line now includes the server's own timing when it
+  reports one (llama.cpp), and how long the first output took.
+- **Steps are never lost from a split card.** When the model wrote a longer message mid-run, the steps before
+  it were folded into "N earlier actions" for good. That card now keeps every step in its list (closed).
+- **No more task-tracker files in your folders.** Workplace kept its task notes (AXIOM_TASK_TRACKER.md and a .bak
+  copy) in the folder it was working in, which could be the root of a drive. They now live in Axiom's own data
+  folder, and old ones are moved there the next time a session opens that folder.
+- **Cloud steps that write files finish.** A cloud model composing a file sends only "still working" signals until
+  the file is ready. Axiom gave up after 45 seconds of that and sent the step again from the start, up to six times,
+  so the step never finished. With tools in use, cloud models now get the same few minutes the Hybrid server had.
+- **Chats follow the reply as it is written.** Both chats keep the newest text in view while the model writes.
+  Scroll up to read and it stops; scroll back to the bottom, or send a message, and it follows again.
+- The "Working" timer in Workplace no longer keeps counting after an @ComputerUse run ends.
+- A message sent while a Workplace step has been working for a while (such as "any updates?") no longer throws that
+  step away and makes the model start over. The step finishes and your message is read right after.
+- **Workplace reads the files you give it, wherever they are.** In a chat tied to a project folder, files you
+  attach, and files or folders you name by full path in your message, can now be read even when they're in
+  another folder or on another drive. The agent can read them but not change them.
+- **Deleting Workplace sessions.** Each session in the Workplace list now has a "..." button with Rename and Delete,
+  as Chat does, and you can delete your last session too (a fresh one takes its place).
+- Reply bubbles keep the theme's colours instead of the default ones.
+- Web search follows Bing redirect links, keeps quoted phrases, and returns partial results instead of
+  nothing when it times out.
+- A command that keeps timing out is stopped after two tries instead of being retried for the whole run.
+- The Workplace agent can read files you attach, including documents.
+
 ## [V1.17.0] - 2026-11-27
 
 Long tasks now get finished. The agent keeps working without you typing "continue", and remembers

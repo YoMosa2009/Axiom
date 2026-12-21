@@ -133,6 +133,9 @@ namespace Malx_AI.Agent
         /// </summary>
         public Action<string>? Said { get; set; }
 
+        /// <summary>Called with the model's reasoning for a turn, when the provider returned any.</summary>
+        public Action<string>? Reasoned { get; set; }
+
         /// <summary>
         /// When true (the default), a user message pauses a model turn that has not started a
         /// tool call, and the turn is asked again with the message.
@@ -147,6 +150,19 @@ namespace Malx_AI.Agent
 
         /// <summary>Called after the run's history is compacted, with a one-line description for logs.</summary>
         public Action<string>? Compacted { get; set; }
+
+        /// <summary>
+        /// Called when a compaction starts (estimated tokens so far) and when it ends (what changed),
+        /// so the user sees why the run paused and that it carries on with the same task.
+        /// </summary>
+        public Action<int>? CompactionStarting { get; set; }
+        public Action<AgentCompactionNotice>? CompactionFinished { get; set; }
+
+        /// <summary>Called with each build check's result, for the run card.</summary>
+        public Action<ProjectCheckResult>? ProjectChecked { get; set; }
+
+        /// <summary>"Request too long" recoveries per run: compact and ask again, then give up honestly.</summary>
+        private const int MaxOverflowRecoveries = 3;
 
         /// <summary>Called with why a model turn failed, for logs.</summary>
         public Action<string>? ModelFailed { get; set; }
@@ -232,14 +248,20 @@ namespace Malx_AI.Agent
                 ? new List<AgentExchange>(AgentContextManager.CompactExchanges(initialHistory))
                 : new List<AgentExchange>();
             int consecutiveProtocolErrors = 0;
+            int overflowRecoveries = 0;
+            bool forceCompaction = false;
             AgentToolCall? lastToolCall = null;
             int consecutiveIdenticalCalls = 0;
+            var timedOutCommandFamilies = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             int verificationPasses = 0;
             int screenshotsSinceLastMutation = 0;
             int totalScreenshots = 0;
             var callCounts = new Dictionary<string, int>(StringComparer.Ordinal);
             var fileReads = new Dictionary<string, AgentReadCoverage>(StringComparer.OrdinalIgnoreCase);
             bool changedSomething = false;
+            bool changedSinceProjectCheck = false;
+            int projectCheckRounds = 0;
+            string? lastProjectCheckFingerprint = null;
             // Two counts. Looking after a change only earns a reminder; steps that bring nothing
             // new (the same result again) are what close a run.
             int stepsSinceLastChange = 0;
@@ -263,6 +285,8 @@ namespace Malx_AI.Agent
             bool planUpdatedThisRun = false;
             bool planGateUsed = false;
             var compactor = policy.Compaction == null ? null : new AgentRunCompactor(policy.Compaction);
+            var churn = new AgentChurn(policy.AnswerOnly ? 0 : policy.ChurnThreshold);
+            bool shellReadTipShown = false;
 
             AgentAutonomy? autonomy = policy.AnswerOnly ? null : policy.Autonomy;
             var runClock = System.Diagnostics.Stopwatch.StartNew();
@@ -328,6 +352,49 @@ namespace Malx_AI.Agent
                                 + "Continue now without waiting for the user. Do the remaining work with your tools. "
                                 + "If an item cannot be done, close it and say why. Only if you truly need the user, end your reply with a line starting \""
                                 + AgentAutonomy.NeedsUserMarker + "\".");
+                            return true;
+                        }
+                    }
+                }
+
+                // The project's own build or type check, on the files as they are now. Errors go
+                // back to the model; a check that cannot run, times out or passes lets it finish.
+                if (policy.ProjectCheck != null && changedSinceProjectCheck && projectCheckRounds < ProjectChecks.MaxRoundsPerRun
+                    && currentStep < stepLimit - 2)
+                {
+                    changedSinceProjectCheck = false;
+                    reportActivity?.Invoke("Checking the build");
+                    List<string> changedFull = changedFiles.Select(p =>
+                    {
+                        try { return System.IO.Path.IsPathRooted(p) || string.IsNullOrEmpty(_scope.WorkingDirectory) ? p : System.IO.Path.GetFullPath(System.IO.Path.Combine(_scope.WorkingDirectory, p)); }
+                        catch { return p; }
+                    }).ToList();
+                    ProjectCheckResult? check = null;
+                    try
+                    {
+                        check = await policy.ProjectCheck(changedFull, token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch
+                    {
+                        check = null;
+                    }
+                    finally
+                    {
+                        reportActivity?.Invoke(null);
+                    }
+                    if (check != null)
+                    {
+                        try { ProjectChecked?.Invoke(check); }
+                        catch { /* display only */ }
+                        if (check.Outcome == ProjectCheckOutcome.Failed && check.Fingerprint != lastProjectCheckFingerprint)
+                        {
+                            projectCheckRounds++;
+                            lastProjectCheckFingerprint = check.Fingerprint;
+                            SendBack("Fixing build errors", ProjectChecks.FormatForModel(check, changedFull, projectCheckRounds));
                             return true;
                         }
                     }
@@ -457,6 +524,13 @@ namespace Malx_AI.Agent
                 for (int step = 0; ; step++, currentStep = step)
                 {
                     token.ThrowIfCancellationRequested();
+                    // Tuning the same file over and over is not going round in circles in a way
+                    // another approach fixes: the work is done, so the run closes with its summary.
+                    if (churn.StopReason != null)
+                    {
+                        wrapUpReason = churn.StopReason;
+                        break;
+                    }
                     if (wrapUpReason != null && !TryRecover(wrapUpReason))
                         break;
                     if (step >= stepLimit)
@@ -468,17 +542,44 @@ namespace Malx_AI.Agent
                         extensions++;
                         advancesAtLastExtension = advances;
                         stepLimit += _maxSteps;
-                        SendBack("Carrying on", $"The step budget was extended by {_maxSteps}. Continue the task from where it is.");
+                        SendBack("Carrying on", $"The step budget was extended by {_maxSteps}. Use it only for what the request still needs: "
+                            + "a missing part or something broken. If the request is already met, do not polish it further: give your final summary now.");
                     }
                     DeliverUserMessages();
                     DeliverBackgroundWakeups();
 
-                    if (compactor != null)
+                    if (compactor != null && (forceCompaction || compactor.ShouldCompact(goal, history)))
                     {
-                        string? compacted = await compactor.CompactIfNeededAsync(
-                            goal, history, model, changedFiles, Plan, reportActivity, token).ConfigureAwait(false);
+                        bool overflow = forceCompaction;
+                        forceCompaction = false;
+                        int estimate = compactor.EstimateTokens(goal, history);
+                        try { CompactionStarting?.Invoke(estimate); }
+                        catch { /* display only */ }
+                        string? compacted = null;
+                        try
+                        {
+                            compacted = await compactor.CompactIfNeededAsync(
+                                goal, history, model, changedFiles, Plan, reportActivity, token).ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            bool changed = compacted != null && compactor.LastTokensBefore > 0
+                                && !compacted.StartsWith("nothing worth compacting", StringComparison.Ordinal);
+                            var notice = new AgentCompactionNotice(
+                                changed ? compactor.LastTokensBefore : estimate,
+                                changed ? compactor.LastTokensAfter : estimate,
+                                changed, overflow, compacted ?? "not needed");
+                            try { CompactionFinished?.Invoke(notice); }
+                            catch { /* display only */ }
+                        }
                         if (compacted != null)
                         {
+                            if (compactor.LastTokensBefore > 0 && !compacted.StartsWith("nothing worth compacting", StringComparison.Ordinal))
+                            {
+                                history.Add(new AgentExchange(
+                                    new AgentToolCall(AgentRunCompactor.ContinueTool, new Dictionary<string, string>()),
+                                    AgentRunCompactor.ContinuationNote(Plan)));
+                            }
                             try { Compacted?.Invoke(compacted); }
                             catch { /* logging only */ }
                         }
@@ -494,7 +595,7 @@ namespace Malx_AI.Agent
                     bool pausedForMessage = false;
                     void PauseForMessage()
                     {
-                        if (!InterruptTurnsForMessages || model.IsComposingToolCall)
+                        if (!InterruptTurnsForMessages || model.IsComposingToolCall || model.IsDeepInTurn)
                             return;
                         pausedForMessage = true;
                         try { turn.Cancel(); } catch (ObjectDisposedException) { }
@@ -508,6 +609,11 @@ namespace Malx_AI.Agent
                     try
                     {
                         reply = await model.NextAsync(goal, history, turn.Token).ConfigureAwait(false);
+                        if (Reasoned != null && !string.IsNullOrWhiteSpace(reply.Reasoning))
+                        {
+                            try { Reasoned(reply.Reasoning!); }
+                            catch { /* a UI callback failure must never stop the run */ }
+                        }
                     }
                     catch (OperationCanceledException) when (pausedForMessage && !token.IsCancellationRequested)
                     {
@@ -527,6 +633,25 @@ namespace Malx_AI.Agent
                     catch (AgentFatalException fatal)
                     {
                         return new AgentRunResult(fatal.Message, steps, false, false, history);
+                    }
+                    catch (AgentContextOverflowException overflow)
+                    {
+                        // The request no longer fits the model. Compact (harder than the estimate
+                        // asked for) and ask again: the task and plan are unchanged, so the run
+                        // simply carries on. Bounded, so a window too small for even the newest
+                        // steps ends with an honest message instead of a loop.
+                        ReportModelFailure("Context overflow: " + overflow.Message);
+                        if (compactor != null && overflowRecoveries++ < MaxOverflowRecoveries && compactor.PrepareForOverflow(history))
+                        {
+                            forceCompaction = true;
+                            step--;
+                            continue;
+                        }
+
+                        return new AgentRunResult(
+                            "The task's context no longer fits this model, even after compacting. Anything already done is listed above. "
+                            + "Continue in a new message, or switch to a model with a larger context window.",
+                            steps, false, false, history);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
@@ -778,6 +903,19 @@ namespace Malx_AI.Agent
                         continue;
                     }
 
+                    // A logged run sent 13 near-identical "msedge --headless --screenshot" commands,
+                    // each with a slightly different path or flag, and every one timed out. The
+                    // identical-call check never fired because no two were exactly alike.
+                    if (string.Equals(call.Tool, AgentToolNames.RunCommand, StringComparison.OrdinalIgnoreCase)
+                        && timedOutCommandFamilies.TryGetValue(CommandFamily(call.Arg("command")), out int familyTimeouts)
+                        && familyTimeouts >= MaxTimeoutsPerCommandFamily)
+                    {
+                        NoteBlocked(call, decision.Permission,
+                            RepeatedTimeoutMessage(CommandFamily(call.Arg("command")), familyTimeouts),
+                            "repeated timeouts blocked");
+                        continue;
+                    }
+
                     if (consecutiveIdenticalCalls == 2)
                     {
                         NoteBlocked(call, decision.Permission,
@@ -935,6 +1073,12 @@ namespace Malx_AI.Agent
                     }
 
                     AddStep(new AgentStep(call, decision.Permission, result, decision.Reason, toolTimer.ElapsedMilliseconds));
+                    if (IsCommandTimeout(call, result))
+                    {
+                        string family = CommandFamily(call.Arg("command"));
+                        if (family.Length > 0)
+                            timedOutCommandFamilies[family] = timedOutCommandFamilies.GetValueOrDefault(family) + 1;
+                    }
                     if (!AgentToolNames.IsReadOnly(call.Tool) && !IsStateObservation(call))
                         worldChanges++;
                     if (result.Succeeded && call.Tool.Equals(AgentToolNames.ReadFile, StringComparison.OrdinalIgnoreCase))
@@ -957,6 +1101,7 @@ namespace Malx_AI.Agent
                             if (changedPath.Length > 0 && !changedFiles.Contains(changedPath, StringComparer.OrdinalIgnoreCase))
                                 changedFiles.Add(changedPath);
                             checkedSinceLastChange = false;
+                            changedSinceProjectCheck = true;
                         }
                     }
                     else
@@ -995,6 +1140,46 @@ namespace Malx_AI.Agent
                     }
 
                     string observation = result.ToObservation(policy.ObservationChars);
+                    if (reply.ObservationNote is { Length: > 0 } observationNote)
+                        observation = observationNote + "\n" + observation;
+                    if (result.Succeeded)
+                    {
+                        string? churnNote = null;
+                        if (call.Tool.Equals(AgentToolNames.WriteFile, StringComparison.OrdinalIgnoreCase)
+                            || call.Tool.Equals(AgentToolNames.EditFile, StringComparison.OrdinalIgnoreCase))
+                        {
+                            churnNote = churn.NoteChange(call.Arg("path"));
+                        }
+                        else if (call.Tool.Equals(AgentToolNames.RunCommand, StringComparison.OrdinalIgnoreCase))
+                        {
+                            string command = call.Arg("command");
+                            IReadOnlyList<string> written = AgentChurn.FilesWrittenByCommand(command);
+                            foreach (string file in written)
+                                churnNote ??= churn.NoteChange(file);
+                            if (written.Count == 0 && AgentChurn.IsFileReadingCommand(command))
+                            {
+                                // Each shell command costs a PowerShell start and a model turn.
+                                if (!shellReadTipShown)
+                                {
+                                    shellReadTipShown = true;
+                                    observation += "\n[TIP: read_file, search_text and list_directory read and search files without starting PowerShell, "
+                                        + "and edit_file changes a few lines in place. Use them instead of Select-String, Get-Content or inline scripts.]";
+                                }
+                            }
+                            else if (written.Count == 0)
+                            {
+                                churn.NoteCheck();
+                            }
+                        }
+                        else if (call.Tool.Equals(AgentToolNames.TakeScreenshot, StringComparison.OrdinalIgnoreCase)
+                            || call.Tool.Equals(AgentToolNames.BrowserControl, StringComparison.OrdinalIgnoreCase)
+                            || call.Tool.Equals(AgentToolNames.CheckBackgroundTask, StringComparison.OrdinalIgnoreCase))
+                        {
+                            churn.NoteCheck();
+                        }
+                        if (churnNote != null)
+                            observation += churnNote;
+                    }
                     if (consecutiveIdenticalCalls == 1)
                     {
                         observation += "\n[WARNING: You executed the identical tool call with the identical arguments twice in a row. Do not repeat this action again. If the desired folder or state already exists, proceed immediately to writing files using write_file.]";
@@ -1175,6 +1360,59 @@ namespace Malx_AI.Agent
         /// <summary>A command that does nothing but wait. All of them count as one repeated call.</summary>
         internal static bool IsSleepOnlyCommand(string? command) =>
             !string.IsNullOrWhiteSpace(command) && SleepOnlyCommandRegex.IsMatch(command);
+
+        internal const int MaxTimeoutsPerCommandFamily = 2;
+
+        internal static bool IsCommandTimeout(AgentToolCall call, AgentToolResult result) =>
+            !result.Succeeded
+            && string.Equals(call.Tool, AgentToolNames.RunCommand, StringComparison.OrdinalIgnoreCase)
+            && (result.Error ?? string.Empty).StartsWith("The command timed out", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// The program a command runs, plus its subcommand when it has one ("npm|run",
+        /// "dotnet|build", "msedge"). Paths, quotes, flags and arguments are left out, so
+        /// variations of the same stuck command count together.
+        /// </summary>
+        internal static string CommandFamily(string? command)
+        {
+            if (string.IsNullOrWhiteSpace(command))
+                return string.Empty;
+
+            var tokens = System.Text.RegularExpressions.Regex.Matches(command.Trim(), "\"[^\"]*\"|'[^']*'|\\S+")
+                .Select(m => m.Value.Trim('"', '\''))
+                .Where(t => t.Length > 0 && t != "&" && t != ".")
+                .ToList();
+            if (tokens.Count == 0)
+                return string.Empty;
+
+            string program = tokens[0].Replace('/', '\\');
+            int slash = program.LastIndexOf('\\');
+            if (slash >= 0)
+                program = program[(slash + 1)..];
+            program = System.Text.RegularExpressions.Regex.Replace(program, "\\.(exe|cmd|bat|ps1)$", string.Empty,
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase).ToLowerInvariant();
+            if (program.Length == 0)
+                return string.Empty;
+
+            if (tokens.Count > 1)
+            {
+                string next = tokens[1];
+                if (System.Text.RegularExpressions.Regex.IsMatch(next, "^[A-Za-z][A-Za-z0-9_-]{1,24}$"))
+                    return program + "|" + next.ToLowerInvariant();
+            }
+
+            return program;
+        }
+
+        internal static string RepeatedTimeoutMessage(string family, int timeouts)
+        {
+            string program = family.Split('|')[0];
+            bool browser = program is "msedge" or "chrome" or "chromium" or "firefox" or "brave";
+            return $"Blocked: '{family.Replace('|', ' ')}' has timed out {timeouts} times in this run, with small changes each time. "
+                + (browser
+                    ? "Do not launch a browser from run_command again. To see a page, use take_screenshot with url set to its file:/// or http address; it renders in a background browser."
+                    : "Do not run it again with small tweaks. If it is a server or watcher, use start_background_task; otherwise find out why it hangs (read its config or logs) or take a different approach.");
+        }
 
         /// <summary>The pseudo-tool name a user's mid-run message is recorded under in the history.</summary>
         internal const string UserMessageTool = "(user)";

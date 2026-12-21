@@ -60,7 +60,7 @@ public partial class WorkplaceView
                 OpenFileInProjectCanvas(latest.FilePath, latest.InlineContent, showSidebar: false);
             }
             RequestWorkspaceStateSave();
-            ChatScrollViewer?.ScrollToEnd();
+            FollowChatToEnd();
         }
         catch (Exception ex) { await BackendLogService.LogErrorAsync("Workplace.ChangeSummary", ex); }
     }
@@ -111,50 +111,51 @@ public partial class WorkplaceView
     }
     private void CompletedChanges_Undo(object? sender, WorkplaceChatMessage message)
     {
-        if (ReferenceEquals(message, _agentUndoMessage) && message.CanUndoFileChanges)
-            AgentUndo_Click(sender ?? this, new RoutedEventArgs());
+        if (message.CanUndoFileChanges)
+            _ = UndoAgentRunAsync(message);
     }
 
     private void ShowCapturedChanges(IReadOnlyList<WorkplaceFileChange> changes)
     {
         if (changes.Count == 0) return;
-        var window = new Window { Title = "Recorded changes", Width = 980, Height = 650, MinWidth = 620, MinHeight = 380,
-            Owner = Window.GetWindow(this), WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            FontFamily = AppFonts.Ui };
-        window.SetResourceReference(BackgroundProperty, "NotebookBackgroundBrush");
-        window.SetResourceReference(ForegroundProperty, "NotebookTextBrush");
-        var grid = new Grid { Margin = new Thickness(16) };
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        grid.RowDefinitions.Add(new RowDefinition());
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
-        var note = new TextBlock { Text = "Captured at the end of this run · Later file edits are not shown here.",
-            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 14), FontSize = 12 };
-        note.SetResourceReference(TextBlock.ForegroundProperty, "DarkSecondaryBrush");
-        Grid.SetColumnSpan(note, 2); grid.Children.Add(note);
-        var list = new ListBox { ItemsSource = changes, DisplayMemberPath = nameof(WorkplaceFileChange.DisplayPath),
-            Margin = new Thickness(0, 0, 12, 0), BorderThickness = new Thickness(0), FontSize = 13 };
-        list.SetResourceReference(Control.BackgroundProperty, "NotebookSurfaceBrush");
-        list.SetResourceReference(Control.ForegroundProperty, "NotebookTextBrush");
-        Grid.SetRow(list, 1); grid.Children.Add(list);
-        var text = new TextBox { IsReadOnly = true, AcceptsReturn = true, FontFamily = new FontFamily("Cascadia Mono, Consolas"),
-            FontSize = 12, Padding = new Thickness(12), TextWrapping = TextWrapping.NoWrap,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
-        text.SetResourceReference(Control.BackgroundProperty, "NotebookSurfaceBrush");
-        text.SetResourceReference(Control.ForegroundProperty, "NotebookTextBrush");
-        text.SetResourceReference(Control.BorderBrushProperty, "NotebookBorderBrush");
-        Grid.SetRow(text, 1); Grid.SetColumn(text, 1); grid.Children.Add(text);
-        int selection = 0;
-        list.SelectionChanged += async (_, _) =>
+        var review = new DiffReviewWindow(changes, comments => _ = SendReviewCommentsAsync(comments)) { Owner = Window.GetWindow(this) };
+        review.Show();
+    }
+
+    /// <summary>
+    /// Line comments from the review window: to the running agent at its next step, or as a new
+    /// turn. The chat shows the comments; the model also gets the quoted lines and IDs.
+    /// </summary>
+    private async Task SendReviewCommentsAsync(IReadOnlyList<DiffLineComment> comments)
+    {
+        string display = DiffReview.BuildDisplay(comments);
+        string prompt = DiffReview.BuildPrompt(comments);
+        _ = BackendLogService.LogEventAsync("Workplace.ReviewComments", $"comments:{comments.Count} running:{_isProcessing}");
+        if (_isProcessing)
         {
-            if (list.SelectedItem is not WorkplaceFileChange change) return;
-            int current = ++selection;
-            text.Text = "Preparing captured diff…";
-            string review = await Task.Run(change.BuildReviewText);
-            if (selection == current) { text.Text = review; text.ScrollToHome(); }
-        };
-        window.Content = grid;
-        list.SelectedIndex = 0;
-        window.Show();
+            if (_agentInbox != null)
+            {
+                PostToRunningAgent(display, prompt);
+                return;
+            }
+            AppendVisibleNotice("Axiom is still working, so your review comments wait in the message box. Send them when it finishes.");
+            if (string.IsNullOrWhiteSpace(QueryInput.Text))
+                QueryInput.Text = prompt;
+            return;
+        }
+        _scriptedTurnPrompt = prompt;
+        _scriptedTurnDisplay = display;
+        _scriptedTurnTitle = "Review comments";
+        try
+        {
+            HideRunFailureCard();
+            await SendQueryAsync();
+        }
+        finally
+        {
+            _scriptedTurnPrompt = null;
+            _scriptedTurnDisplay = null;
+            _scriptedTurnTitle = null;
+        }
     }
 }

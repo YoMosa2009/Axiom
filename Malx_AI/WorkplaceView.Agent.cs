@@ -46,7 +46,8 @@ namespace Malx_AI
         {
             try
             {
-                _agentEnabled = ReadAgentFlag(AgentEnabledKey);
+                // Workplace is the agent: there is no off switch. Scope and approval live in the + menu.
+                _agentEnabled = true;
                 _agentScopeEntireComputer = ReadAgentFlag(AgentScopeAllKey);
                 _agentScopeFolder = AgentSettings.Read(AgentScopeFolderKey) ?? string.Empty;
                 string? storedApproval = AgentSettings.Read(AgentApprovalModeKey);
@@ -73,6 +74,7 @@ namespace Malx_AI
                 return;
 
             AgentEnableButton.Content = _agentEnabled ? "Disable Computer Agent" : "Enable Computer Agent";
+            AgentEnableButton.Tag = _agentEnabled ? "on" : "off";
             AgentStateText.Text = _agentEnabled
                 ? (_agentApprovalMode == AgentApprovalMode.Auto ? "On · Auto" : "On · Manual")
                 : "Off";
@@ -95,14 +97,15 @@ namespace Malx_AI
             AgentScopeDetailText.Text = _agentScopeEntireComputer
                 ? (_agentEnabled ? "Every folder on this computer is reachable." : "When on, every folder on this computer will be reachable.")
                 : string.IsNullOrWhiteSpace(_agentScopeFolder)
-                    ? "No folder chosen yet."
+                    ? $"No folder chosen: works in {DefaultAgentDrive}"
                     : _agentScopeFolder;
 
             bool auto = _agentApprovalMode == AgentApprovalMode.Auto;
-            AgentAutoModeButton.Background = auto ? AppTheme.Brush(p => p.Accent) : AppTheme.Brush(p => p.Surface);
-            AgentAutoModeButton.Foreground = auto ? AppTheme.Brush(p => p.Background) : AppTheme.Brush(p => p.Text);
-            AgentManualModeButton.Background = auto ? AppTheme.Brush(p => p.Surface) : AppTheme.Brush(p => p.Accent);
-            AgentManualModeButton.Foreground = auto ? AppTheme.Brush(p => p.Text) : AppTheme.Brush(p => p.Background);
+            // A segmented control: the chosen side is a raised chip, the other side is plain text.
+            AgentAutoModeButton.Background = auto ? AppTheme.Brush(p => p.SurfaceRaised) : System.Windows.Media.Brushes.Transparent;
+            AgentAutoModeButton.Foreground = auto ? AppTheme.Brush(p => p.Text) : AppTheme.Brush(p => p.TextSecondary);
+            AgentManualModeButton.Background = auto ? System.Windows.Media.Brushes.Transparent : AppTheme.Brush(p => p.SurfaceRaised);
+            AgentManualModeButton.Foreground = auto ? AppTheme.Brush(p => p.TextSecondary) : AppTheme.Brush(p => p.Text);
             AgentApprovalHintText.Text = auto
                 ? "Auto: the agent runs commands and edits files without stopping."
                 : "Manual: you approve each command before it runs.";
@@ -113,7 +116,7 @@ namespace Malx_AI
             ClearComputerUseContext();
             if (!_agentEnabled)
             {
-                var confirm = MessageBox.Show(
+                var confirm = AxiomDialog.Show(
                     Window.GetWindow(this),
                     "The Computer Agent lets the model run commands and change files on this computer.\n\n"
                     + "Manual mode asks you before every command. Auto mode does not.\n\n"
@@ -144,7 +147,7 @@ namespace Malx_AI
 
             if (entire)
             {
-                var confirm = MessageBox.Show(
+                var confirm = AxiomDialog.Show(
                     Window.GetWindow(this),
                     "Whole-computer scope removes the folder boundary: the agent can read and change files anywhere your Windows account can.\n\nContinue?",
                     "Entire computer",
@@ -184,7 +187,7 @@ namespace Malx_AI
             bool auto = string.Equals(button.Tag as string, "auto", StringComparison.Ordinal);
             if (auto && _agentApprovalMode != AgentApprovalMode.Auto)
             {
-                var confirm = MessageBox.Show(
+                var confirm = AxiomDialog.Show(
                     Window.GetWindow(this),
                     "Auto mode runs every command and file change the model asks for, without asking you first.\n\n"
                     + "Axiom still refuses a short list of whole-machine operations (formatting a drive, deleting a drive root, rewriting the boot configuration).\n\n"
@@ -276,18 +279,50 @@ namespace Malx_AI
         {
             if (AgentActivityText == null || string.IsNullOrEmpty(_agentActivityLabel))
                 return;
+            // Nothing is running: a path that ended without clearing the line (an @ComputerUse run
+            // did) must not leave "Working 524s" counting up forever.
+            if (!_isProcessing && _pendingAsk == null)
+            {
+                ReportAgentActivity(null);
+                return;
+            }
 
             int seconds = (int)(DateTime.UtcNow - _agentActivityStartedUtc).TotalSeconds;
             string main = string.IsNullOrWhiteSpace(_agentActivityDetail) ? _agentActivityLabel : _agentActivityDetail;
             if (string.IsNullOrWhiteSpace(_agentActivityDetail)
                 && string.Equals(_agentActivityLabel, AgentThinkingLabel, StringComparison.Ordinal))
             {
-                main = DescribeModelWait(seconds) ?? main;
+                // Waiting is measured from the model's last output, not from the start of the step:
+                // a model that is visibly thinking is not "waiting for the server".
+                main = DescribeModelWait(AgentQuietSeconds()) ?? main;
             }
 
             string text = $"{main}  {seconds}s ›";
             AgentActivityText.Text = text;
             SetActiveRunCardStatus(text);
+
+            // The model's latest complete thought while its reply streams (checked on this tick).
+            if (_liveNarration.TryTake(DateTime.UtcNow) is { } live && _activeAgentRunCard is { } run)
+                ShowAgentNarration(run, live);
+        }
+
+        // The reply streaming now, for the live "doing now" line, and when output last arrived.
+        private readonly LiveNarration _liveNarration = new();
+        private long _agentLastOutputTicks;
+
+        /// <summary>Reasoning or text arrived from the model: the line follows it, and no "waiting" message shows.</summary>
+        private void NoteAgentOutput(string? delta)
+        {
+            Interlocked.Exchange(ref _agentLastOutputTicks, DateTime.UtcNow.Ticks);
+            _liveNarration.Append(delta);
+        }
+
+        /// <summary>Seconds since the model last sent anything in the current activity.</summary>
+        private int AgentQuietSeconds()
+        {
+            long ticks = Interlocked.Read(ref _agentLastOutputTicks);
+            DateTime since = ticks > _agentActivityStartedUtc.Ticks ? new DateTime(ticks, DateTimeKind.Utc) : _agentActivityStartedUtc;
+            return (int)Math.Max(0, (DateTime.UtcNow - since).TotalSeconds);
         }
 
         private const string AgentThinkingLabel = "Thinking";
@@ -353,6 +388,14 @@ namespace Malx_AI
             public required string Title { get; init; }
             public List<string> StepLines { get; } = new();
 
+            /// <summary>Names this card's step list, so whether it is open survives every redraw.</summary>
+            public string ActivityId { get; private set; } = NewActivityId();
+
+            private static string NewActivityId() => "run-" + Guid.NewGuid().ToString("N")[..12];
+
+            /// <summary>Steps that were actions (not thinking rows).</summary>
+            public int ActionCount => StepLines.Count(l => !l.StartsWith(AgentActivityRows.ThoughtMark, StringComparison.Ordinal));
+
             /// <summary>What is happening right now, shown in italics under the steps.</summary>
             public string? Status { get; set; }
 
@@ -374,7 +417,7 @@ namespace Malx_AI
                 if (Plan is { IsEmpty: false })
                     builder.Append(RenderPlan(Plan)).Append("\n\n");
                 if (StepLines.Count > 0)
-                    builder.Append(AgentCardMarkup.Activity(AgentCardLabels.CompactLiveSteps(StepLines)));
+                    builder.Append(ActivityBlock());
                 // The model's own "doing now" sentence sits under the compacted steps, where the
                 // eye lands while the run is working.
                 if (!string.IsNullOrWhiteSpace(Narration))
@@ -400,7 +443,18 @@ namespace Malx_AI
             public string RenderFrozen()
                 => StepLines.Count == 0
                     ? string.Empty
-                    : AgentCardMarkup.Activity(AgentCardLabels.CompactLiveSteps(StepLines));
+                    // Every step, closed: the list opens, so nothing needs folding away (folded
+                    // steps on a finished card could never be seen again).
+                    : AgentCardMarkup.Activity(StepLines, AgentActivityView.DonePrefix + ActivityId + " " + AgentActivityRows.Summary(StepLines));
+
+            /// <summary>
+            /// The latest steps (thinking rows count as steps, so twice the usual number), with
+            /// the summary of the whole run so far, not only of the rows shown.
+            /// </summary>
+            private string ActivityBlock()
+                => AgentCardMarkup.Activity(
+                    AgentCardLabels.CompactLiveSteps(StepLines, AgentCardLabels.LiveVisibleSteps * 2),
+                    ActivityId + " " + AgentActivityRows.Summary(StepLines));
 
             /// <summary>
             /// Ends the current card with <paramref name="tail"/> under its steps and starts a
@@ -414,6 +468,7 @@ namespace Malx_AI
                 Card.Content = frozen;
                 Card.ViewedImagePaths = Array.Empty<string>();
                 Card = new WorkplaceChatMessage { Role = "agent", ModelLabel = Card.ModelLabel };
+                ActivityId = NewActivityId();
                 StepLines.Clear();
                 Narration = null;
                 Status = newStatus;
@@ -441,6 +496,49 @@ namespace Malx_AI
             });
         }
 
+        private WorkplaceChatMessage? _activeCompactionCard;
+
+        /// <summary>
+        /// The run is about to shorten its context. A divider row says so where it happens, so a
+        /// pause of a few seconds (a model-written checkpoint can take a minute) is not mistaken
+        /// for the run stopping; the run continues on a new card below it.
+        /// </summary>
+        private void ShowCompactionStarted(AgentRunCard run, int tokens)
+        {
+            Dispatcher.Invoke(() =>
+            {
+                AgentRunCard live = _activeAgentRunCard ?? run;
+                WorkplaceChatMessage next = live.SplitAfter(null, "Continuing the task");
+                var divider = new WorkplaceChatMessage
+                {
+                    Role = "compaction",
+                    Content = $"Compacting context (~{AgentCompactionNotice.Short(tokens)} tokens) so Axiom can keep going…",
+                    IsCompacting = true
+                };
+                _activeCompactionCard = divider;
+                _chatCards.Add(divider);
+                _chatCards.Add(next);
+                FollowChatToEnd();
+            });
+            ReportAgentActivity("Compacting context");
+        }
+
+        private void ShowCompactionFinished(AgentCompactionNotice notice)
+        {
+            Dispatcher.Invoke(() =>
+            {
+                WorkplaceChatMessage? divider = _activeCompactionCard;
+                _activeCompactionCard = null;
+                if (divider == null)
+                    return;
+                divider.IsCompacting = false;
+                divider.Content = notice.AfterOverflow && notice.Changed
+                    ? $"The model's context was full. Compacted ~{AgentCompactionNotice.Short(notice.TokensBefore)} \u2192 ~{AgentCompactionNotice.Short(notice.TokensAfter)} tokens. Continuing your task."
+                    : notice.Summary;
+            });
+            RequestWorkspaceStateSave();
+        }
+
         /// <summary>
         /// The model wrote the user a real message mid-run (an answer to their question, or a
         /// status update too long for the one-line narration). It goes into the chat in full,
@@ -455,7 +553,7 @@ namespace Malx_AI
                 AgentRunCard live = _activeAgentRunCard ?? run;
                 WorkplaceChatMessage next = live.SplitAfter(said, null);
                 _chatCards.Add(next);
-                ChatScrollViewer?.ScrollToEnd();
+                FollowChatToEnd();
             });
             RequestWorkspaceStateSave();
         }
@@ -496,7 +594,7 @@ namespace Malx_AI
             {
                 _chatCards.Add(run.Card);
                 _activeAgentRunCard = run;
-                ChatScrollViewer?.ScrollToEnd();
+                FollowChatToEnd();
             });
             return run;
         }
@@ -511,7 +609,7 @@ namespace Malx_AI
                 if (string.Equals(run.Status, StartingStatus, StringComparison.Ordinal))
                     run.Status = null;
                 run.Card.Content = run.Render();
-                ChatScrollViewer?.ScrollToEnd();
+                FollowChatToEnd();
             });
         }
 
@@ -531,6 +629,10 @@ namespace Malx_AI
         /// </summary>
         private bool TryPostMessageToRunningAgent()
         {
+            // An open question card takes the message as its answer.
+            if (TryAnswerPendingQuestionFromComposer())
+                return true;
+
             if (_agentInbox == null)
                 return false;
 
@@ -566,9 +668,18 @@ namespace Malx_AI
                     doc.IsPending = false;
                 RefreshWorkplaceAttachmentTray();
             }
-            AppendChat("user", text, pendingImagePaths);
-            _chatHistory.Add(("user", text));
-            _agentInbox.Post(text);
+            PostToRunningAgent(text, text, pendingImagePaths);
+            return true;
+        }
+
+        /// <summary>Shows <paramref name="display"/> in the chat and gives <paramref name="prompt"/> to the running agent at its next step.</summary>
+        private void PostToRunningAgent(string display, string prompt, List<string>? imagePaths = null)
+        {
+            if (_agentInbox == null)
+                return;
+            AppendChat("user", display, imagePaths ?? new List<string>());
+            _chatHistory.Add(("user", display));
+            _agentInbox.Post(prompt);
             LogActivity("Agent Access: message queued for the running agent.");
 
             AgentRunCard? run = _activeAgentRunCard;
@@ -582,8 +693,7 @@ namespace Malx_AI
                 _chatCards.Add(next);
             }
 
-            ChatScrollViewer?.ScrollToEnd();
-            return true;
+            FollowChatToEnd();
         }
 
         private static string DescribeAgentStepLine(AgentStep step)
@@ -596,7 +706,11 @@ namespace Malx_AI
             if (step.Result.Succeeded)
             {
                 string counts = AgentCardMarkup.LineCounts(step.Call);
-                return counts.Length == 0 ? $"✓ {action}" : $"✓ {action} {counts}";
+                string line = counts.Length == 0 ? $"✓ {action}" : $"✓ {action} {counts}";
+                // A screenshot row keeps the picture's file so it can be opened up close later.
+                return step.Call.Tool == AgentToolNames.TakeScreenshot
+                    ? AgentActivityRows.WithDetail(line, step.Result.ImagePath)
+                    : line;
             }
 
             string reason = (step.Result.Error ?? "failed").Split('\n')[0].Trim();
@@ -611,9 +725,9 @@ namespace Malx_AI
             {
                 string trimmed = (finalMessage ?? string.Empty).Trim();
                 if ((trimmed.Length == 0 || string.Equals(trimmed, "Done.", StringComparison.OrdinalIgnoreCase))
-                    && run.StepLines.Count > 0)
+                    && run.ActionCount > 0)
                 {
-                    trimmed = $"The run ended after **{run.StepLines.Count}** action(s). Open activity to review the tool results.";
+                    trimmed = $"The run ended after **{run.ActionCount}** action(s). Open activity to review the tool results.";
                 }
                 else if (trimmed.StartsWith("I reached the ", StringComparison.Ordinal)
                     && !trimmed.Contains("### What was done this turn", StringComparison.Ordinal)
@@ -634,7 +748,7 @@ namespace Malx_AI
                 run.Card.Content = trimmed + steps;
                 if (ReferenceEquals(_activeAgentRunCard, run))
                     _activeAgentRunCard = null;
-                ChatScrollViewer?.ScrollToEnd();
+                FollowChatToEnd();
             });
             RequestWorkspaceStateSave();
         }
@@ -730,10 +844,33 @@ namespace Malx_AI
 
         // ───────────────────────────────── the run
 
+        private static async Task<string?> ReadAgentDocumentTextAsync(string path, CancellationToken token)
+        {
+            ChatAttachmentImportResult imported = await Task.Run(() => ChatAttachmentImportService.ImportAsync(path), token).ConfigureAwait(false);
+            return imported.Attachment.Content;
+        }
+
         private AgentScope BuildAgentScope() =>
-            _agentScopeEntireComputer || string.IsNullOrWhiteSpace(_agentScopeFolder)
-                ? (_agentScopeEntireComputer ? AgentScope.WholeComputer() : AgentScope.Folder(Directory.GetCurrentDirectory()))
-                : AgentScope.Folder(_agentScopeFolder);
+            _agentScopeEntireComputer
+                ? AgentScope.WholeComputer()
+                : AgentScope.Folder(UsingDefaultAgentDrive ? DefaultAgentDrive : _agentScopeFolder);
+
+        /// <summary>
+        /// The drive Windows is on (normally C:\), where Agent Access works when no folder has
+        /// been chosen. Owner, 2026-12-20: a new conversation refused to run ("needs a place to
+        /// work") although the badge said "This computer".
+        /// </summary>
+        internal static string DefaultAgentDrive
+        {
+            get
+            {
+                string? root = Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+                return string.IsNullOrWhiteSpace(root) ? @"C:\" : root;
+            }
+        }
+
+        /// <summary>No folder chosen and not the whole computer: the run works on <see cref="DefaultAgentDrive"/>.</summary>
+        private bool UsingDefaultAgentDrive => !_agentScopeEntireComputer && string.IsNullOrWhiteSpace(_agentScopeFolder);
 
         /// <summary>
         /// Runs an agent turn, then keeps going with anything the user sent that the run did not
@@ -787,14 +924,20 @@ namespace Malx_AI
         /// </summary>
         private async Task RunComputerAgentTurnCoreAsync(string userQuery)
         {
-            if (!_agentScopeEntireComputer && string.IsNullOrWhiteSpace(_agentScopeFolder))
-            {
-                AppendVisibleNotice("Agent Access needs a place to work: choose a folder in the Agent panel, or switch its scope to the entire computer.");
-                FinishAgentRunUi();
-                return;
-            }
+            await WarnIfWorkplaceCloudModelIsDownAsync();
 
-            AgentScope scope = BuildAgentScope();
+            // Files the user attached (Axiom's copy and the original) and paths they typed in this
+            // message may be read wherever they are, even outside the project folder or on another drive.
+            AgentScope scope = BuildAgentScope() with
+            {
+                ReadableAttachments = _documents
+                    .SelectMany(d => new[] { d.FilePath, d.OriginalPath })
+                    .Where(path => !string.IsNullOrWhiteSpace(path))
+                    .Concat(AgentScope.PathsNamedIn(userQuery))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList(),
+                ReadableInternal = new[] { GetOrResolveTrackerFilePath() }
+            };
             LocalModelCapabilityProfile? capability = _isCloudModeEnabled
                 ? null
                 : LocalModelCapabilityProfile.FromModel(GetEffectiveRoleConfig(CouncilRole.Builder).ModelPath);
@@ -815,7 +958,60 @@ namespace Malx_AI
                 browserSummary: GetDetectedBrowserSummaryForPrompt(),
                 visionCapable: visionCapable,
                 modelName: GetAgentCardModelName() is { } agentModelName && agentModelName != "Agent" ? agentModelName : null);
-            string capabilities = _capabilityRegistry.BuildSystemInstruction(userQuery, "Workplace Agent", includeMatchedSkills: false);
+            // Question budget for this run: cloud, Hybrid and local 4B+ models (Full tier) may ask.
+            systemPrompt += "\n\n" + AskUserPolicy.Instructions(BeginAskUserSession(capableModel: tier == AgentTier.Full));
+            // A ranked map of the project's files and what they define (Aider's repo map), so the
+            // model knows where to look. Built off the UI thread, capped at a few seconds.
+            // A whole drive is not a project: no repo map or project notes for it.
+            int repoMapBudget = _agentScopeEntireComputer || UsingDefaultAgentDrive || string.IsNullOrWhiteSpace(scope.WorkingDirectory)
+                || string.Equals(AgentSettings.Read("agent_repo_map"), "off", StringComparison.OrdinalIgnoreCase)
+                ? 0
+                : RepoMap.BudgetFor(tier, BuildAgentCompactionPolicy(capability, string.Empty).ContextTokens);
+            // The agent's own notes about this project from earlier sessions: the index every run,
+            // a note only when the agent reads it. Not for small models or whole-computer scope.
+            AgentMemoryStore? projectMemory = null;
+            if (tier == AgentTier.Full && !_agentScopeEntireComputer && !UsingDefaultAgentDrive && !string.IsNullOrWhiteSpace(scope.WorkingDirectory)
+                && !string.Equals(AgentSettings.Read("agent_project_memory"), "off", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    projectMemory = AgentMemoryStore.ForProject(AppDataPaths.Root, scope.WorkingDirectory!);
+                    systemPrompt += "\n\n" + AgentMemoryStore.PromptSection(projectMemory.IndexForPrompt());
+                    LogActivity($"Agent Access: project memory {projectMemory.Entries().Count} note(s).");
+                }
+                catch (Exception ex)
+                {
+                    projectMemory = null;
+                    _ = BackendLogService.LogErrorAsync("Workplace.ProjectMemory", ex);
+                }
+            }
+            // The map is ranked by this message, so it rides with the message rather than in the
+            // system prompt: a system prompt that changes every turn throws away the server's
+            // prompt cache. On Hybrid Local each follow-up re-read ~8k tokens (16-20 s) before
+            // this (found testing 2026-12-20).
+            string repoMapSection = string.Empty;
+            if (repoMapBudget > 0)
+            {
+                string mapRoot = scope.WorkingDirectory!;
+                using var mapLimit = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                try
+                {
+                    var mapClock = System.Diagnostics.Stopwatch.StartNew();
+                    string map = await Task.Run(() => RepoMap.Build(mapRoot, userQuery, repoMapBudget, mapLimit.Token), mapLimit.Token);
+                    if (map.Length > 0)
+                    {
+                        repoMapSection = RepoMap.PromptSection(map);
+                        LogActivity($"Agent Access: repo map ~{map.Length / 3} tokens in {mapClock.ElapsedMilliseconds} ms.");
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    LogActivity("Agent Access: repo map skipped (the folder took too long to read).");
+                }
+            }
+            string capabilities = _capabilityRegistry.BuildSystemInstruction(userQuery, "Workplace Agent", includeMatchedSkills: false,
+                capableModel: _isCloudModeEnabled || capability?.SizeClass == LocalModelSizeClass.TenBPlus,
+                skillToolAvailable: true);
             if (capabilities.Length > 0)
                 systemPrompt += "\n\n" + capabilities;
             if (!_isWebSearchEnabled)
@@ -884,10 +1080,15 @@ namespace Malx_AI
             {
                 var fileDetails = new StringBuilder();
                 fileDetails.AppendLine("[ATTACHED FILES ON DISK]");
+                fileDetails.AppendLine("The user attached these for you to use. Read them with read_file at the path shown (they may be outside the project folder; that is allowed for these files); PDF, Word, PowerPoint and Excel files come back as text. Do not upload them to any website, and do not change them: write results inside the project folder.");
                 foreach (DocumentInfo doc in _documents)
                 {
                     string kind = doc.IsImage ? "Image" : "File";
-                    fileDetails.AppendLine($"- {doc.Name} ({kind}): Path = \"{doc.FilePath}\"");
+                    string origin = !string.IsNullOrWhiteSpace(doc.OriginalPath)
+                        && !string.Equals(doc.OriginalPath, doc.FilePath, StringComparison.OrdinalIgnoreCase)
+                        ? $" (copy of \"{doc.OriginalPath}\")"
+                        : string.Empty;
+                    fileDetails.AppendLine($"- {doc.Name} ({kind}): Path = \"{doc.FilePath}\"{origin}");
                 }
 
                 string attachmentManifest = BuildWorkplaceAttachmentIndexBlock(userQuery);
@@ -899,6 +1100,14 @@ namespace Malx_AI
 
                 effectiveGoal = $"{effectiveGoal}\n\n{fileDetails.ToString().Trim()}";
             }
+
+            // Rules the user set in earlier turns ride with the goal, which compaction never
+            // drops; the model only sees the last few turns of the chat itself.
+            string standingRules = ConstraintLedger.BuildBlock(EarlierUserTurns(_chatHistory, userQuery));
+            if (standingRules.Length > 0)
+                effectiveGoal = $"{effectiveGoal}\n\n{standingRules}";
+            if (repoMapSection.Length > 0)
+                effectiveGoal = $"{effectiveGoal}\n\n{repoMapSection}";
 
             const string runTitle = "Agent Access";
             AgentRunCard runCard = StartAgentRunCard(userQuery, runTitle);
@@ -918,14 +1127,6 @@ namespace Malx_AI
             UpdateStageIndicator(CouncilRole.Builder, false, false, false);
 
             int observationChars = AgentObservationBudget(tier, capability);
-            IAgentModel model = BuildAgentModel(tier, systemPrompt, _chatHistory, observationChars);
-            if (!string.IsNullOrWhiteSpace(model.Unavailable))
-            {
-                CompleteAgentRunCard(runCard, model.Unavailable!);
-                FinishAgentRunUi();
-                return;
-            }
-
             int maxSteps = AgentPromptBuilder.MaxStepsFor(tier, EffortPolicy.Current, capability, _isCloudModeEnabled);
             bool onManagedSubscription = _isCloudModeEnabled && !_isHybridLocalCouncilSelected
                 && _openRouterChatService.IsManagedEndpointModel(GetEffectiveCouncilModelId());
@@ -943,17 +1144,51 @@ namespace Malx_AI
             if (!turnPolicy.AnswerOnly && EffortPolicy.Current != EffortLevel.Light
                 && !string.Equals(AgentSettings.Read("agent_autonomy"), "off", StringComparison.OrdinalIgnoreCase))
             {
-                AgentAutonomy autonomy = AgentAutonomy.For(tier, metered: onManagedSubscription);
+                AgentAutonomy autonomy = AgentAutonomy.For(tier, metered: onManagedSubscription, EffortPolicy.Current);
                 // Waiting helps a busy server. A model running on this PC fails the same way again.
                 if (!_isCloudModeEnabled)
                     autonomy = autonomy with { ModelRetries = 0 };
                 turnPolicy = turnPolicy with { Autonomy = autonomy };
                 systemPrompt += "\n\n" + AgentAutonomy.Instructions;
             }
+            // Built only now: the model used to be built above this, so the work-to-completion
+            // instructions just added never reached it (found 2026-12-20).
+            IAgentModel model = BuildAgentModel(tier, systemPrompt, _chatHistory, observationChars);
+            if (!string.IsNullOrWhiteSpace(model.Unavailable))
+            {
+                CompleteAgentRunCard(runCard, model.Unavailable!);
+                FinishAgentRunUi();
+                return;
+            }
             if (turnPolicy.AnswerOnly)
                 maxSteps = Math.Min(maxSteps, AgentTurnPolicy.QuestionTurnSteps);
+            // A fingerprint of the system prompt: the same one turn after turn is what lets a
+            // server reuse its prompt cache.
+            _ = BackendLogService.LogEventAsync("Workplace.AgentPrompt",
+                $"systemChars:{systemPrompt.Length} systemHash:{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(systemPrompt)))[..12]} goalChars:{effectiveGoal.Length}");
             AgentCompactionPolicy compaction = BuildAgentCompactionPolicy(capability, systemPrompt);
             turnPolicy = turnPolicy with { Compaction = compaction, ObservationChars = observationChars };
+            // The project's own build or type check before the run may finish (not at Light, which
+            // trades checks for speed, and not for sub-1B models, which cannot act on compiler output).
+            // A build runs the project's own scripts and targets, so only in Auto mode: in Manual
+            // every command waits for the user, and this one would not.
+            ProjectCheckCommand? projectCheck = !turnPolicy.AnswerOnly && EffortPolicy.Current != EffortLevel.Light
+                && _agentApprovalMode == AgentApprovalMode.Auto
+                && tier != AgentTier.Micro && !_agentScopeEntireComputer
+                && !string.Equals(AgentSettings.Read("agent_build_check"), "off", StringComparison.OrdinalIgnoreCase)
+                    ? ProjectChecks.Detect(scope.WorkingDirectory)
+                    : null;
+            if (projectCheck != null)
+            {
+                turnPolicy = turnPolicy with
+                {
+                    ProjectCheck = (changed, ct) => projectCheck.Covers(changed)
+                        ? ProjectChecks.RunAsync(projectCheck, ProjectChecks.DefaultTimeout, ct).ContinueWith(t => (ProjectCheckResult?)t.Result, ct,
+                            TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default)
+                        : Task.FromResult<ProjectCheckResult?>(null)
+                };
+                LogActivity($"Agent Access: build check for this project: {projectCheck.Display}.");
+            }
             // Built here because its size depends on the model's window. A small local window has
             // no room for it beside the summary already in the request: a live 8K run failed on
             // its follow-up (2026-11-27).
@@ -984,18 +1219,64 @@ namespace Malx_AI
                     windowCaptureAsync: ComputerUseScreenCapture.CaptureForAgentAsync,
                     readBudgetChars: observationChars - 256,
                     screenshotDirectory: Path.Combine(AppDataPaths.Root, "WorkplaceCaptures"),
-                    workplaceToolAsync: (call, ct) => OnAgentUiThreadAsync(() => ExecuteAgentWorkplaceToolAsync(call, ct))));
+                    workplaceToolAsync: (call, ct) => OnAgentUiThreadAsync(() => ExecuteAgentWorkplaceToolAsync(call, ct)))
+                {
+                    DocumentTextReader = ReadAgentDocumentTextAsync,
+                    ModelImageEncoder = EncodeScreenshotForModel,
+                    Memory = projectMemory
+                });
             session.ModelFailed = reason => _ = BackendLogService.LogEventAsync("ComputerAgent.ModelError", reason);
             // A follow-up continues the plan the last run left; a new task starts without one.
             session.Plan = isContinuation ? _activeAgentTaskState!.Plan : AgentPlan.Empty;
             if (session.Plan.HasOpenItems)
                 ShowAgentPlan(runCard, session.Plan, userQuery);
             session.PlanChanged = plan => ShowAgentPlan(runCard, plan, userQuery);
-            session.Narrated = narration => ShowAgentNarration(runCard, narration);
+            session.Narrated = narration =>
+            {
+                _liveNarration.Reset();
+                ShowAgentNarration(runCard, narration);
+            };
             session.Said = said => ShowAgentSaid(runCard, said);
+            // A thinking model's reasoning goes into a collapsed "Thought for …" block on the card.
+            // When it streamed live (OnReasoning), the card already has it and the turn is closed.
+            // A step's thinking becomes a "Thinking process" row in the step list, between the
+            // steps it led to (the owner's reference). The thinking block above the card shows
+            // only the thinking streaming now, so nothing is shown twice.
+            session.Reasoned = reasoning =>
+            {
+                _liveNarration.Reset();
+                Dispatcher.BeginInvoke(() =>
+                {
+                    FlushLiveReasoning();
+                    _liveReasoningThisTurn = false;
+                    AgentRunCard live = _activeAgentRunCard ?? runCard;
+                    live.Card.ClearLiveThinking();
+                    string row = AgentActivityRows.ThoughtLine(reasoning);
+                    if (row.Length == 0)
+                        return;
+                    live.StepLines.Add(row);
+                    if (string.Equals(live.Status, StartingStatus, StringComparison.Ordinal))
+                        live.Status = null;
+                    live.Card.Content = live.Render();
+                });
+            };
             session.MessagesDelivered = count => ShowAgentNarration(runCard, count == 1
                 ? "Read your message; adjusting the work to it while keeping the original task."
                 : $"Read your {count} messages; adjusting the work to them while keeping the original task.");
+            session.CompactionStarting = tokens => ShowCompactionStarted(runCard, tokens);
+            session.ProjectChecked = check =>
+            {
+                string mark = check.Outcome switch
+                {
+                    ProjectCheckOutcome.Passed => "✓",
+                    ProjectCheckOutcome.Failed => "✗",
+                    _ => "⊘"
+                };
+                AppendAgentRunCardLine(_activeAgentRunCard ?? runCard, $"{mark} {ProjectChecks.Describe(check)}");
+                _ = BackendLogService.LogEventAsync("ComputerAgent.BuildCheck",
+                    $"{check.Command.Display} outcome:{check.Outcome} errors:{check.Errors.Count} took:{check.Took.TotalSeconds:0.0}s {check.Note}");
+            };
+            session.CompactionFinished = ShowCompactionFinished;
             session.Compacted = description =>
             {
                 LogActivity("Agent Access: context compacted (" + description + ").");
@@ -1126,6 +1407,7 @@ namespace Malx_AI
             if (backupNote.Length > 0)
                 finalChatMessage = $"{finalChatMessage}\n\n{backupNote}";
 
+            _lastAgentRunResult = result;
             CompleteAgentRunCard(runCard, finalChatMessage);
             _chatHistory.Add(("assistant", finalChatMessage));
             UpdateWorkplaceTokenUsageIndicator();
@@ -1146,6 +1428,15 @@ namespace Malx_AI
         /// path rewrites the system prompt with council role identity and advertises web_search /
         /// run_python instead, so the model concluded it had no machine access and refused.
         /// </remarks>
+        /// <summary>The user's turns before the current one, oldest first.</summary>
+        internal static IEnumerable<string> EarlierUserTurns(IReadOnlyList<(string Role, string Content)> history, string currentMessage)
+        {
+            var turns = history.Where(turn => turn.Role == "user").Select(turn => turn.Content).ToList();
+            if (turns.Count > 0 && string.Equals(turns[^1], currentMessage, StringComparison.Ordinal))
+                turns.RemoveAt(turns.Count - 1);
+            return turns;
+        }
+
         private IAgentModel BuildAgentModel(AgentTier tier, string systemPrompt, IReadOnlyList<(string Role, string Content)>? chatHistory, int observationChars)
         {
             if (_isCloudModeEnabled)
@@ -1177,11 +1468,29 @@ namespace Malx_AI
                     thinkingEnabled: EffortPolicy.RequestsReasoning(userEnabled: false))
                 {
                     Limits = AgentTurnLimits.For(EffortPolicy.Current, selfHosted: _isHybridLocalCouncilSelected),
+                    // A cut-off write_file is only kept when it creates a new file (see CloudAgentModel).
+                    TargetExists = path =>
+                    {
+                        try
+                        {
+                            string root = BuildAgentScope().RootPath;
+                            return File.Exists(Path.IsPathRooted(path) ? path : Path.Combine(root, path));
+                        }
+                        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException)
+                        {
+                            return true;
+                        }
+                    },
                 };
                 cloudModel.OnToolCallProgress = (toolName, chars) =>
                     ReportAgentActivityDetail(DescribeToolCallProgress(toolName, chars));
                 cloudModel.OnWaiting = message => ReportAgentActivityDetail(message);
-                cloudModel.OnText = _ => NoteAgentModelResponding();
+                cloudModel.OnReasoning = QueueLiveReasoning;
+                cloudModel.OnText = chunk =>
+                {
+                    NoteAgentModelResponding();
+                    NoteAgentOutput(chunk);
+                };
                 cloudModel.OnTokenUsageRecorded = (promptTokens, completionTokens) =>
                 {
                     _lastRolePromptTokenEstimates[CouncilRole.Builder] = promptTokens;
@@ -1373,10 +1682,49 @@ namespace Malx_AI
             _ => 6000
         };
 
+        /// <summary>True while a Workplace run is working (the sidebar will not delete its session then).</summary>
+        internal bool IsAgentRunActive => _isProcessing;
+
+        // Streamed reasoning waits here briefly and reaches the card in batches (about 3 a second).
+        private readonly System.Text.StringBuilder _liveReasoning = new();
+        private int _liveReasoningFlushQueued;
+        private volatile bool _liveReasoningThisTurn;
+
+        private void QueueLiveReasoning(string delta)
+        {
+            NoteAgentOutput(delta);
+            lock (_liveReasoning)
+                _liveReasoning.Append(delta);
+            _liveReasoningThisTurn = true;
+            if (Interlocked.Exchange(ref _liveReasoningFlushQueued, 1) == 0)
+                _ = Task.Delay(300).ContinueWith(_ => Dispatcher.BeginInvoke(FlushLiveReasoning), TaskScheduler.Default);
+        }
+
+        private void FlushLiveReasoning()
+        {
+            Interlocked.Exchange(ref _liveReasoningFlushQueued, 0);
+            string text;
+            lock (_liveReasoning)
+            {
+                text = _liveReasoning.ToString();
+                _liveReasoning.Clear();
+            }
+            if (text.Length > 0)
+                _activeAgentRunCard?.Card.AppendThinkingLive(text);
+        }
+
         private void FinishAgentRunUi()
         {
             ReportAgentActivity(null);
+            FlushLiveReasoning();
+            _liveReasoningThisTurn = false;
+            foreach (WorkplaceChatMessage card in _chatCards.Where(c => c.IsThinkingWorking).ToList())
+                card.IsThinkingWorking = false;
             HideAgentApprovalBar();
+            // A run that ends while its question is open leaves no card behind.
+            _pendingAsk?.TrySetResult(null);
+            _pendingAsk = null;
+            HideAskPanel();
             _isProcessing = false;
             SendButton.IsEnabled = true;
             SendButton.ToolTip = _isSingleModelMode ? "Run Single Model Agent" : "Run Builder";

@@ -2,8 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Computer Use Pointer"
-        Width="36"
-        Height="44"
+        Width="48"
+        Height="52"
         WindowStyle="None"
         ResizeMode="NoResize"
         AllowsTransparency="True"
@@ -13,20 +13,21 @@
         ShowActivated="False"
         Focusable="False"
         IsHitTestVisible="False">
+    <!-- A slim, modern pointer in the theme accent: soft halo at the tip, a white rim for contrast
+         on any background, and a gentle gradient. The tip sits at (10,10) in this canvas; see
+         PlaceAtScreen. -->
     <Canvas IsHitTestVisible="False">
-        <Path Stroke="#28180B"
-              StrokeThickness="2.4"
-              StrokeLineJoin="Round"
-              Fill="#C86B1A"
-              Data="M 3,2 L 3,35 L 12,26 L 19,41 L 26,37 L 19,23 L 33,23 Z">
+        <Ellipse x:Name="Halo" Canvas.Left="2" Canvas.Top="2" Width="16" Height="16"
+                 Fill="{DynamicResource PrimaryAccentBrush}" Opacity="0.35" RenderTransformOrigin="0.5,0.5">
+            <Ellipse.RenderTransform>
+                <ScaleTransform x:Name="HaloScale" ScaleX="1" ScaleY="1"/>
+            </Ellipse.RenderTransform>
+        </Ellipse>
+        <Path x:Name="Arrow" StrokeThickness="1.6" StrokeLineJoin="Round" Stroke="#FFFFFF"
+              Data="M 10,10 L 10,36 L 16.5,30 L 21,40 L 25.5,38 L 21,28.5 L 30,28.5 Z">
             <Path.Effect>
-                <DropShadowEffect Color="#000000" BlurRadius="8" ShadowDepth="1" Opacity="0.45"/>
+                <DropShadowEffect Color="#000000" BlurRadius="10" ShadowDepth="1.5" Direction="300" Opacity="0.5"/>
             </Path.Effect>
         </Path>
-        <Path Stroke="#FFC36B"
-              StrokeThickness="1"
-              StrokeLineJoin="Round"
-              Fill="#F0A23A"
-              Data="M 6,7 L 6,29 L 13,22 L 20,35 L 22,34 L 16,19 L 28,19 Z"/>
     </Canvas>
 </Window>

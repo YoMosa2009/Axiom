@@ -29,8 +29,20 @@ namespace Malx_AI
 
         private bool HasActivePaidAxiomSubscription =>
             _lastAxiomSubscriptionStatus is { } status
-            && status.Balance.AllowanceMicros > 0
-            && !string.Equals(status.BillingStatus, "revoked", StringComparison.OrdinalIgnoreCase);
+            && HasUsableAllowance(status)
+            && !IsOnAxiomTrial(status);
+
+        // Paid plan or an active free trial: either one can carry Axiom Cloud requests.
+        private bool HasUsableAxiomAllowance =>
+            _lastAxiomSubscriptionStatus is { } status && HasUsableAllowance(status);
+
+        private static bool HasUsableAllowance(AxiomSubscriptionStatus status)
+            => status.Balance.AllowanceMicros > 0
+               && !string.Equals(status.BillingStatus, "revoked", StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsOnAxiomTrial(AxiomSubscriptionStatus status)
+            => status.Trial?.Active == true
+               || string.Equals(status.BillingStatus, "trial", StringComparison.OrdinalIgnoreCase);
 
         private OpenRouterChatService SubscriptionTransport
             => _axiomAccountSession is not null ? _axiomBillingTransport : _openRouterChatService;
@@ -78,7 +90,7 @@ namespace Malx_AI
 
             AxiomAccountPanel.Visibility = Visibility.Visible;
             bool signedIn = _axiomAccountSession is not null;
-            bool paid = HasActivePaidAxiomSubscription;
+            bool paid = HasUsableAxiomAllowance;
             AxiomAccountSignInForm.Visibility = signedIn ? Visibility.Collapsed : Visibility.Visible;
             AxiomAccountActiveActions.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
             AxiomAccountMessage.Text = _axiomAccountSession is { } session
@@ -230,7 +242,7 @@ namespace Malx_AI
             if (_axiomAccountSession is not { } session)
                 return;
             if (_pendingAxiomRecoveryKey is null
-                && MessageBox.Show(this, "A new recovery key replaces any previous one. Save it privately in a password manager.",
+                && AxiomDialog.Show(this, "A new recovery key replaces any previous one. Save it privately in a password manager.",
                     "New Axiom recovery key", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK)
                 return;
 
@@ -359,10 +371,13 @@ namespace Malx_AI
             bool isRevoked = string.Equals(subscription.BillingStatus, "revoked", StringComparison.OrdinalIgnoreCase);
             bool isPaymentFailed = string.Equals(subscription.BillingStatus, "payment_failed", StringComparison.OrdinalIgnoreCase);
             bool isCanceled = string.Equals(subscription.BillingStatus, "canceled", StringComparison.OrdinalIgnoreCase);
-            bool paid = subscription.Balance.AllowanceMicros > 0 && !isRevoked;
+            bool hasAllowance = HasUsableAllowance(subscription);
+            bool onTrial = hasAllowance && IsOnAxiomTrial(subscription);
+            bool paid = hasAllowance && !onTrial;
+            bool trialOffer = !hasAllowance && subscription.Trial is { Offered: true, Eligible: true };
             if (paid)
                 _awaitingCheckoutCompletion = false;
-            if (paid
+            if (hasAllowance
                 && _axiomAccountSession is not null
                 && !_useAxiomAccountEndpoint
                 && _database?.GetSetting(DatabaseService.UseAxiomAccountSettingKey) != "0"
@@ -374,7 +389,7 @@ namespace Malx_AI
                 RenderAxiomAccount();
             }
 
-            if (paid && AxiomCloudSuggestionBanner != null)
+            if (hasAllowance && AxiomCloudSuggestionBanner != null)
                 AxiomCloudSuggestionBanner.Visibility = Visibility.Collapsed;
 
             if (AxiomCloudPlanTitleText != null)
@@ -386,6 +401,13 @@ namespace Malx_AI
             AxiomSubscribeButton.Content = subscription.Sandbox ? "Test checkout" : "Subscribe — $9/mo";
             AxiomManageSubscriptionButton.Content = subscription.Sandbox ? "Manage test subscription" : "Manage billing";
             AxiomSubscribeButton.Visibility = paid ? Visibility.Collapsed : Visibility.Visible;
+            if (AxiomStartTrialButton != null)
+            {
+                AxiomStartTrialButton.Visibility = trialOffer && _axiomAccountSession is not null
+                    ? Visibility.Visible : Visibility.Collapsed;
+                AxiomStartTrialButton.Content = FormattableString.Invariant(
+                    $"Start free trial (${(subscription.Trial?.AllowanceMicros ?? 0) / 1_000_000m:0.00})");
+            }
             AxiomManageSubscriptionButton.Visibility = paid || isPaymentFailed ? Visibility.Visible : Visibility.Collapsed;
             if (AxiomRefreshSubscriptionButton != null)
                 AxiomRefreshSubscriptionButton.Visibility = (_awaitingCheckoutCompletion || isPaymentFailed || isRevoked)
@@ -398,8 +420,19 @@ namespace Malx_AI
                     : $" · Period ends {renewal.ToLocalTime():MMM d, yyyy}")
                 : string.Empty;
 
+            string trialText = onTrial
+                ? (subscription.Balance.AvailableMicros <= 0
+                    ? "Your free trial credit is used up. Subscribe to keep using Axiom Cloud."
+                    : FormattableString.Invariant(
+                        $"Free trial · ${subscription.Balance.AvailableMicros / 1_000_000m:0.00} of ${subscription.Balance.AllowanceMicros / 1_000_000m:0.00} left")
+                      + (subscription.Trial?.EndsAt is DateTimeOffset trialEnd ? $" · Ends {trialEnd.ToLocalTime():MMM d, yyyy}" : string.Empty))
+                : FormattableString.Invariant(
+                    $"Try Axiom Cloud free: ${(subscription.Trial?.AllowanceMicros ?? 0) / 1_000_000m:0.00} of DeepSeek 4.1F-1017, no card needed. Or subscribe for $9/month.");
+
             AxiomSubscriptionStatusText.Text = isRevoked
                 ? "Subscription access revoked due to refund or dispute."
+                : onTrial || trialOffer
+                    ? trialText
                 : isPaymentFailed && paid
                     ? $"Payment failed — update your card in Manage billing · {balanceText}{periodSuffix}"
                     : isPaymentFailed
@@ -412,6 +445,67 @@ namespace Malx_AI
             RenderAxiomAccount();
             RenderAxiomUsageUi(subscription);
             return subscription;
+        }
+
+        private async void StartAxiomTrial_Click(object sender, RoutedEventArgs e)
+        {
+            if (_axiomAccountSession is null || !CanChangeAxiomAccount())
+                return;
+            string? deviceKey = AxiomTrialDevice.ComputeKey(ReadWindowsMachineId())
+                ?? AxiomTrialDevice.ComputeKey(_database?.GetSetting("diagnostics_install_id"));
+            if (deviceKey is null)
+            {
+                AxiomSubscriptionStatusText.Text = "Axiom couldn’t identify this computer for the free trial.";
+                return;
+            }
+
+            AxiomSubscriptionActions.IsEnabled = false;
+            try
+            {
+                var result = await SubscriptionTransport.StartAxiomTrialAsync(deviceKey);
+                _ = BackendLogService.LogEventAsync("AxiomTrial",
+                    result.Granted ? "Granted" : $"Refused Status:{result.StatusCode?.ToString() ?? "timeout"} Code:{result.ErrorCode ?? "none"}");
+                if (!result.Granted)
+                {
+                    AxiomSubscriptionStatusText.Text = result.ErrorCode switch
+                    {
+                        "trial_already_used" => "This account already used its free trial. Subscribe to keep using Axiom Cloud.",
+                        "trial_email_used" => "A free trial was already used with this email address.",
+                        "trial_device_used" => "A free trial was already used on this computer.",
+                        "trial_not_needed" => "This account already has a plan. Click Refresh billing.",
+                        "trial_daily_limit" => "Today’s free trials are all taken. Try again tomorrow.",
+                        "trial_budget_exhausted" or "trial_unavailable" => "Free trials are paused right now. You can still subscribe.",
+                        _ when result.StatusCode is null => "Timed out contacting Axiom Cloud. Check your connection and try again.",
+                        _ => "Axiom couldn’t start the free trial. Try again shortly."
+                    };
+                    return;
+                }
+
+                // The user asked for the trial, so switch Normal chat to Axiom Cloud right away.
+                _database?.SaveSetting(DatabaseService.UseAxiomAccountSettingKey, "1");
+                ApplyAxiomAccountEndpoint(true);
+                WorkplaceViewControl?.RefreshCustomEndpointConfiguration();
+                await RefreshAxiomSubscriptionAsync();
+            }
+            finally
+            {
+                AxiomSubscriptionActions.IsEnabled = true;
+            }
+        }
+
+        private static string? ReadWindowsMachineId()
+        {
+            try
+            {
+                using var root = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine,
+                    Microsoft.Win32.RegistryView.Registry64);
+                using var key = root.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
+                return key?.GetValue("MachineGuid") as string;
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or System.IO.IOException)
+            {
+                return null;
+            }
         }
 
         private void RenderAxiomUsageUi(AxiomSubscriptionStatus? status)
@@ -456,13 +550,15 @@ namespace Malx_AI
             }
 
             bool isRevoked = string.Equals(status.BillingStatus, "revoked", StringComparison.OrdinalIgnoreCase);
-            bool paid = status.Balance.AllowanceMicros > 0 && !isRevoked;
+            bool paid = HasUsableAllowance(status);
             if (!paid)
             {
                 if (AxiomUsageNoticeBorder != null && AxiomUsageNoticeText != null)
                 {
                     AxiomUsageNoticeText.Text = isRevoked
                         ? "Subscription allowance was revoked following a refund or dispute."
+                        : status.Trial is { Offered: true, Eligible: true }
+                            ? "Start your free trial in Settings → Cloud AI to try DeepSeek 4.1F-1017."
                         : status.Sandbox
                             ? "Start the $9/month test plan in Settings → Cloud AI to activate DeepSeek 4.1F-1017 usage."
                             : "Subscribe for $9/month in Settings → Cloud AI to activate DeepSeek 4.1F-1017 usage.";
@@ -500,6 +596,11 @@ namespace Malx_AI
                 string renewNote = status.RenewsAt is DateTimeOffset renewal
                     ? $" · Renews {renewal.ToLocalTime():MMM d, yyyy}"
                     : string.Empty;
+                if (IsOnAxiomTrial(status))
+                {
+                    balanceNote = FormattableString.Invariant($"${status.Balance.AvailableMicros / 1_000_000m:0.00} of free trial credit left");
+                    renewNote = status.RenewsAt is DateTimeOffset trialEnds ? $" · Ends {trialEnds.ToLocalTime():MMM d, yyyy}" : string.Empty;
+                }
                 AxiomUsageFooterText.Text = $"DeepSeek 4.1F-1017 pacing ({balanceNote}{renewNote}). Current session resets after 3 hours; weekly usage resets to 0% at the end of each week.";
             }
 
@@ -605,7 +706,7 @@ namespace Malx_AI
         private void ShowAxiomCloudSuggestion(CloudUpgradeSuggestion? suggestion)
         {
             if (suggestion is null || _cloudSuggestionDismissedThisSession
-                || HasActivePaidAxiomSubscription
+                || HasUsableAxiomAllowance
                 || AxiomCloudSuggestionBanner == null
                 || AxiomCloudSuggestionHeadline == null
                 || AxiomCloudSuggestionDetail == null

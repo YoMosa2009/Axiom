@@ -69,9 +69,22 @@
     <Compile Include="..\Malx_AI\UpdateProcessGuard.cs" Link="Production\UpdateProcessGuard.cs" />
     <Compile Include="..\Malx_AI\UpdateApplyService.cs" Link="Production\UpdateApplyService.cs" />
     <Compile Include="..\Malx_AI\AxiomCapabilityRegistry.cs" Link="Production\AxiomCapabilityRegistry.cs" />
+    <Compile Include="..\Malx_AI\NormalChatToolHarness.cs" Link="Production\NormalChatToolHarness.cs" />
+    <Compile Include="..\Malx_AI\AppThemeRecolorMap.cs" Link="Production\AppThemeRecolorMap.cs" />
+    <Compile Include="..\Malx_AI\CloudToolReliability.cs" Link="Production\CloudToolReliability.cs" />
+    <Compile Include="..\Malx_AI\ConstraintLedger.cs" Link="Production\ConstraintLedger.cs" />
+    <Compile Include="..\Malx_AI\AskUser.cs" Link="Production\AskUser.cs" />
+    <Compile Include="..\Malx_AI\WorkplaceRewind.cs" Link="Production\WorkplaceRewind.cs" />
+    <Compile Include="..\Malx_AI\WorkplaceGoal.cs" Link="Production\WorkplaceGoal.cs" />
+    <Compile Include="..\Malx_AI\DiffReview.cs" Link="Production\DiffReview.cs" />
+    <Compile Include="..\Malx_AI\ToolProgram.cs" Link="Production\ToolProgram.cs" />
+    <Compile Include="..\Malx_AI\CouncilHandoff.cs" Link="Production\CouncilHandoff.cs" />
+    <Compile Include="..\Malx_AI\ArtifactPreflight.cs" Link="Production\ArtifactPreflight.cs" />
+    <Compile Include="..\Malx_AI\ConnectorToolCatalog.cs" Link="Production\ConnectorToolCatalog.cs" />
     <Compile Include="..\Malx_AI\OpenRouterContentParts.cs" Link="Production\OpenRouterContentParts.cs" />
     <Compile Include="..\Malx_AI\StreamReasoningAccumulator.cs" Link="Production\StreamReasoningAccumulator.cs" />
     <Compile Include="..\Malx_AI\AxiomAccountClient.cs" Link="Production\AxiomAccountClient.cs" />
+    <Compile Include="..\Malx_AI\AxiomTrialDevice.cs" Link="Production\AxiomTrialDevice.cs" />
     <Compile Include="..\Malx_AI\AxiomAccountBuiltIns.cs" Link="Production\AxiomAccountBuiltIns.cs" />
     <Compile Include="..\Malx_AI\CustomEndpointMetadataParser.cs" Link="Production\CustomEndpointMetadataParser.cs" />
     <Compile Include="..\Malx_AI\AtomicFileWriter.cs" Link="Production\AtomicFileWriter.cs" />
@@ -84,6 +97,10 @@
     <Compile Include="..\Malx_AI\AttachmentReferenceResolver.cs" Link="Production\AttachmentReferenceResolver.cs" />
     <Compile Include="..\Malx_AI\OllamaStreamChunkConverter.cs" Link="Production\OllamaStreamChunkConverter.cs" />
     <Compile Include="..\Malx_AI\SkillCanvasDirective.cs" Link="Production\SkillCanvasDirective.cs" />
+    <Compile Include="..\Malx_AI\ArtifactLibraries.cs" Link="Production\ArtifactLibraries.cs" />
+    <Compile Include="..\Malx_AI\DictationText.cs" Link="Production\DictationText.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseVoiceText.cs" Link="Production\ComputerUse\ComputerUseVoiceText.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseTargetSelection.cs" Link="Production\ComputerUse\ComputerUseTargetSelection.cs" />
     <Compile Include="..\Malx_AI\SkillArtifactComposer.cs" Link="Production\SkillArtifactComposer.cs" />
     <Compile Include="..\Malx_AI\SmallModelCanvasPlanner.cs" Link="Production\SmallModelCanvasPlanner.cs" />
     <Compile Include="..\Malx_AI\LocalModelFitAdvisor.cs" Link="Production\LocalModelFitAdvisor.cs" />
@@ -100,6 +117,7 @@
     <Compile Include="..\Malx_AI\Agent\AgentToolExecutor.cs" Link="Production\Agent\AgentToolExecutor.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentSession.cs" Link="Production\Agent\AgentSession.cs" />
     <Compile Include="..\Malx_AI\Agent\CloudAgentModel.cs" Link="Production\Agent\CloudAgentModel.cs" />
+    <Compile Include="..\Malx_AI\Agent\PartialFileWrite.cs" Link="Production\Agent\PartialFileWrite.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentModel.cs" Link="Production\Agent\AgentModel.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentContextManager.cs" Link="Production\Agent\AgentContextManager.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentFollowUp.cs" Link="Production\Agent\AgentFollowUp.cs" />
@@ -118,6 +136,10 @@
     <Compile Include="..\Malx_AI\Agent\AgentProjectInstructions.cs" Link="Production\Agent\AgentProjectInstructions.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentPlan.cs" Link="Production\Agent\AgentPlan.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentCompaction.cs" Link="Production\Agent\AgentCompaction.cs" />
+    <Compile Include="..\Malx_AI\Agent\ProjectChecks.cs" Link="Production\Agent\ProjectChecks.cs" />
+    <Compile Include="..\Malx_AI\Agent\RepoMap.cs" Link="Production\Agent\RepoMap.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentMemory.cs" Link="Production\Agent\AgentMemory.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentChurn.cs" Link="Production\Agent\AgentChurn.cs" />
     <Compile Include="..\Malx_AI\ModelSettingsRegistry.cs" Link="Production\ModelSettingsRegistry.cs" />
     <Compile Include="..\Malx_AI\ConversationEvidence.cs" Link="Production\ConversationEvidence.cs" />
     <Compile Include="..\Malx_AI\Agent\WorkplaceTaskTrackerFileService.cs" Link="Production\Agent\WorkplaceTaskTrackerFileService.cs" />
@@ -127,6 +149,7 @@
     <Compile Include="..\Malx_AI\EffortPolicy.cs" Link="Production\EffortPolicy.cs" />
     <Compile Include="..\Malx_AI\NativeReasoning.cs" Link="Production\NativeReasoning.cs" />
     <Compile Include="..\Malx_AI\StreamActivity.cs" Link="Production\StreamActivity.cs" />
+    <Compile Include="..\Malx_AI\ChatFollowRule.cs" Link="Production\ChatFollowRule.cs" />
     <Compile Include="..\Malx_AI\EffortQualityChecks.cs" Link="Production\EffortQualityChecks.cs" />
     <Compile Include="..\Malx_AI\ReplyContextAttachment.cs" Link="Production\ReplyContextAttachment.cs" />
     <Compile Include="..\Malx_AI\SidebarHistoryGroups.cs" Link="Production\SidebarHistoryGroups.cs" />
@@ -141,11 +164,14 @@
     <Compile Include="..\Malx_AI\WorkplaceRunSteps.cs" Link="Production\WorkplaceRunSteps.cs" />
     <Compile Include="..\Malx_AI\WorkplaceHistoryRestore.cs" Link="Production\WorkplaceHistoryRestore.cs" />
     <Compile Include="..\Malx_AI\AgentCardMarkup.cs" Link="Production\AgentCardMarkup.cs" />
+    <Compile Include="..\Malx_AI\AgentActivityRows.cs" Link="Production\AgentActivityRows.cs" />
     <Compile Include="..\Malx_AI\OpenRouterChatService.cs" Link="Production\OpenRouterChatService.cs" />
+    <Compile Include="..\Malx_AI\OpenRouterModelHealth.cs" Link="Production\OpenRouterModelHealth.cs" />
     <Compile Include="..\Malx_AI\CloudUpgradeSuggestionPolicy.cs" Link="Production\CloudUpgradeSuggestionPolicy.cs" />
     <Compile Include="..\Malx_AI\AgentCardLabels.cs" Link="Production\AgentCardLabels.cs" />
     <Compile Include="..\Malx_AI\KeyboardShortcutCatalog.cs" Link="Production\KeyboardShortcutCatalog.cs" />
     <Compile Include="..\Malx_AI\RunFailureAdvisor.cs" Link="Production\RunFailureAdvisor.cs" />
     <Compile Include="..\Malx_AI\AppFontPolicy.cs" Link="Production\AppFontPolicy.cs" />
+    <Compile Include="..\Malx_AI\Controls\ThinkingTraceModel.cs" Link="Production\ThinkingTraceModel.cs" />
   </ItemGroup>
 </Project>

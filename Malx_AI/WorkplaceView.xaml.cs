@@ -426,7 +426,7 @@ namespace Malx_AI
                     _chatCards.Add(streamingCard);
                     _streamingCouncilCards[roleKey] = streamingCard;
                     _toolStepCard = streamingCard;
-                    ChatScrollViewer?.ScrollToEnd();
+                    FollowChatToEnd();
                 }, DispatcherPriority.Background);
             }
 
@@ -682,7 +682,7 @@ namespace Malx_AI
                         _ = Dispatcher.InvokeAsync(() =>
                         {
                             streamingCard.Content = preview;
-                            ChatScrollViewer?.ScrollToEnd();
+                            FollowChatToEnd();
                         }, DispatcherPriority.Background);
                     },
                     token,
@@ -837,7 +837,7 @@ namespace Malx_AI
                         _ = Dispatcher.InvokeAsync(() =>
                         {
                             streamingCard.Content = preview;
-                            ChatScrollViewer?.ScrollToEnd();
+                            FollowChatToEnd();
                         }, DispatcherPriority.Background);
                     },
                     token,
@@ -883,15 +883,17 @@ namespace Malx_AI
             await Dispatcher.InvokeAsync(() =>
             {
                 streamingCard.Content = WorkplaceRunSteps.AppendStepsFooter(cardContent, streamingCard.ActivitySteps);
-                ChatScrollViewer?.ScrollToEnd();
+                FollowChatToEnd();
             }, DispatcherPriority.Background);
             UpdateAgenticPauseStatus(string.Empty);
 
             return new ReasoningParser.ParsedResponse
             {
                 Answer = content,
-                ThinkingContent = reasoningFallback ? reasoning : string.Empty,
-                HasThinking = reasoningFallback,
+                // The reasoning is returned even with an answer, so the answer card can show it
+                // collapsed under "Thought for …"; IsReasoningFallback still marks a reasoning-only reply.
+                ThinkingContent = reasoning,
+                HasThinking = !string.IsNullOrWhiteSpace(reasoning),
                 IsReasoningFallback = reasoningFallback
             };
         }
@@ -1013,6 +1015,8 @@ namespace Malx_AI
                 defs.Add(AgentToolSchemas.LiveBrowserDefinition);
                 if (HasAttachedWorkplaceSkills)
                     defs.Add(AgentToolSchemas.UseSkillDefinition);
+                if (IsAskUserAvailable)
+                    defs.Add(new OpenRouterToolDefinition(AskUserRequest.ToolName, AskUserRequest.Description, AskUserRequest.Schema()));
             }
 
             if (_isWebSearchEnabled)
@@ -1253,6 +1257,8 @@ namespace Malx_AI
 
                 if (name.Equals(AgentToolNames.UseSkill, StringComparison.OrdinalIgnoreCase))
                     return ReadWorkplaceSkill(ReadToolArgument(root, "name")).ToObservation();
+                if (name.Equals(AskUserRequest.ToolName, StringComparison.OrdinalIgnoreCase))
+                    return await AskUserFromCloudToolAsync(root, token);
                 if (name.Equals(AgentToolNames.BrowserControl, StringComparison.OrdinalIgnoreCase))
                 {
                     var browser = await ExecuteLiveBrowserAsync(ReadToolArgument(root, "action"), ReadToolArgument(root, "url"),
@@ -1338,8 +1344,23 @@ namespace Malx_AI
                 if (_mcpConnectorService != null
                     && _mcpConnectorService.TryResolveTool(name, out _))
                 {
+                    // Connector writes need the user's OK, and gists stay private (see MainWindow.Cloud.cs).
+                    string connectorArguments = NormalChatToolHarness.EnforcePrivateByDefault(
+                        name, NormalChatToolHarness.NormalizeArgumentsJson(toolCall.ArgumentsJson), userMessage: null);
+                    if (NormalChatToolHarness.IsMutatingConnectorTool(name))
+                    {
+                        string summary = NormalChatToolHarness.DescribeToolCallForConfirmation(name, connectorArguments);
+                        bool allowed = await Dispatcher.InvokeAsync(() => AxiomDialog.Show(
+                            Window.GetWindow(this),
+                            $"The model wants to use a connector to make a change:\n\n{summary}\n\nAllow it?",
+                            "Allow this action?", MessageBoxButton.YesNo, MessageBoxImage.Question,
+                            MessageBoxResult.No) == MessageBoxResult.Yes);
+                        if (!allowed)
+                            return NormalChatToolHarness.DeclinedToolResult;
+                    }
+
                     McpToolExecutionResult mcpResult = await _mcpConnectorService
-                        .ExecuteToolAsync(name, toolCall.ArgumentsJson ?? "{}", token)
+                        .ExecuteToolAsync(name, connectorArguments, token)
                         .ConfigureAwait(false);
                     return mcpResult.Result;
                 }
@@ -2161,6 +2182,7 @@ namespace Malx_AI
             {
                 _renderedWorkplaceMessageLimit = WorkplaceRenderedHistoryWindow.PageSize;
                 _chatCards.Clear();
+                Dispatcher.InvokeAsync(ResumeChatFollow, DispatcherPriority.Background);
                 _systemNotifications.Clear();
                 _chatHistory.Clear();
                 _documents.Clear();
@@ -2226,6 +2248,7 @@ namespace Malx_AI
         {
             _renderedWorkplaceMessageLimit = WorkplaceRenderedHistoryWindow.PageSize;
             _chatCards.Clear();
+            Dispatcher.InvokeAsync(ResumeChatFollow, DispatcherPriority.Background);
             _systemNotifications.Clear();
             foreach (var msg in (snapshot.ChatCards ?? []).TakeLast(120))
             {
@@ -2236,7 +2259,9 @@ namespace Malx_AI
                     Timestamp = msg.Timestamp == default ? DateTime.Now : msg.Timestamp,
                     AttachedImagePaths = msg.AttachedImagePaths?.ToList() ?? new List<string>(),
                     FileChanges = msg.FileChanges?.ToList() ?? new List<WorkplaceFileChange>(),
-                    ModelLabel = msg.ModelLabel
+                    ModelLabel = msg.ModelLabel,
+                    CheckpointRoot = msg.CheckpointRoot,
+                    ThinkingContent = msg.Thinking ?? string.Empty
                 };
 
                 if (NotificationRoles.Contains(message.Role))
@@ -2373,6 +2398,7 @@ namespace Malx_AI
             SyncContextControls();
 
             RestoreWorkspaceCollections(snapshot);
+            RestoreGoal(snapshot.Goal);
             // The model's conversation was never saved, only the cards: rebuild it from them so a
             // reopened chat continues with its context (WorkplaceHistoryRestore).
             _chatHistory.Clear();
@@ -2440,6 +2466,11 @@ namespace Malx_AI
 
         public void ResetWorkspaceSession()
         {
+            // A new session keeps the model the user was using. It used to drop back to "no
+            // model" whenever there was no Axiom subscription, so the first Send did nothing
+            // (found testing cloud mode, 2026-12-20).
+            bool keepCloud = _isCloudModeEnabled;
+            bool keepHybrid = _isHybridLocalCouncilSelected;
             ClearComputerUseContext();
             string oldProjectKnowledgeBaseId = _projectKnowledgeBaseId;
             ResetWorkspaceTransientState(clearSessionCollections: true, resetCanvas: true);
@@ -2463,6 +2494,15 @@ namespace Malx_AI
             _isCloudModeEnabled = _openRouterChatService.HasValidManagedEndpoint;
             if (_openRouterChatService.HasValidManagedEndpoint && !_openRouterChatService.HasValidKey)
                 _selectedWorkplaceCloudModelId = OpenRouterChatService.AxiomManagedModelId;
+            if (keepHybrid && _openRouterChatService.HasValidCustomEndpoint)
+            {
+                _isCloudModeEnabled = true;
+                _isHybridLocalCouncilSelected = true;
+            }
+            else if (keepCloud && !keepHybrid && _openRouterChatService.HasValidCloudCredential)
+            {
+                _isCloudModeEnabled = true;
+            }
             _isSingleModelMode = true;
             _connectedWorkspace = new ConnectedWorkspaceState();
             _hasPendingCodebaseChanges = false;
@@ -2724,6 +2764,11 @@ namespace Malx_AI
         private bool _isCanvasPreviewMode;
         private bool _suppressCanvasNativePreviewForOverlay;
         private const string CanvasArtifactVirtualHostName = "canvas.local";
+        /// <summary>Mapped to the folder of an HTML file opened from disk, so its scripts, textures and models load.</summary>
+        private const string CanvasProjectVirtualHostName = "project.canvas.local";
+        /// <summary>The HTML file from disk the canvas shows (its folder and content), or null.</summary>
+        private (string Folder, string Content)? _canvasDiskHtml;
+        private string? _canvasProjectMappedFolder;
         private static readonly string CanvasArtifactVirtualRoot = Path.Combine(Path.GetTempPath(), "Axiom", "Canvas");
         private bool _canvasArtifactWebViewReady;
         private string _canvasArtifactNavSource = string.Empty;
@@ -3137,9 +3182,18 @@ namespace Malx_AI
             SendButton.Opacity = empty && !_isProcessing ? 0.45 : 1.0;
         }
 
+        /// <summary>The Workplace composer's microphone: voice typing into the prompt box.</summary>
+        private DictationController _dictation = null!;
+
         public WorkplaceView()
         {
             InitializeComponent();
+            AgentActivityView.ScreenshotOpenRequested += path => OpenScreenshotViewer(path);
+            _chatScrollFollower = new ChatScrollFollower(ChatScrollViewer);
+            _dictation = new DictationController(WorkplaceMicButton,
+                () => QueryInput.Text,
+                text => { QueryInput.Text = text; QueryInput.CaretOffset = text.Length; },
+                problem => AppendVisibleNotice(problem));
             _generationReadout = new GenerationReadout(_generationMonitor, WorkplaceGenerationStatsRow, WorkplaceGenerationStatsTitle, WorkplaceGenerationStatsLabel);
             QueryInput.TextArea.TextView.LineTransformers.Add(new ProjectCanvasMentionColorizer());
             QueryInput.TextChanged += (_, _) =>
@@ -3413,13 +3467,13 @@ namespace Malx_AI
                     AgenticPauseBudgetText.Text = $"{used} / {max}";
                     AgenticPauseBudgetText.Foreground = used >= max
                         ? AppBrushCache.Get(Color.FromRgb(255, 59, 59))
-                        : AppBrushCache.Get(Color.FromRgb(138, 130, 121));
+                        : AppTheme.Brush(p => p.TextMuted);
                 }
                 else if (string.IsNullOrWhiteSpace(message))
                 {
                     // Reset pill on hide
                     AgenticPauseBudgetText.Text = "0 / 3";
-                    AgenticPauseBudgetText.Foreground = AppBrushCache.Get(Color.FromRgb(138, 130, 121));
+                    AgenticPauseBudgetText.Foreground = AppTheme.Brush(p => p.TextMuted);
                 }
 
                 if (string.IsNullOrWhiteSpace(message))
@@ -3545,8 +3599,32 @@ namespace Malx_AI
                 return SessionContextPaneWidth;
 
             double viewportWidth = ActualWidth > 0 ? ActualWidth : 1600;
+            if (_projectCanvasWide)
+                return Math.Max(ProjectCanvasMinWidth, viewportWidth - 380);
             double candidate = viewportWidth * ProjectCanvasExpandedWidthRatio;
-            return Math.Clamp(candidate, ProjectCanvasMinWidth, ProjectCanvasPane.MaxWidth);
+            return Math.Clamp(candidate, ProjectCanvasMinWidth, ProjectCanvasNormalMaxWidth);
+        }
+
+        private const double ProjectCanvasNormalMaxWidth = 620;
+        // Expanded: the canvas takes most of the view and the chat keeps a narrow column.
+        private bool _projectCanvasWide;
+
+        private void ProjectCanvasExpandButton_Click(object sender, RoutedEventArgs e)
+        {
+            _projectCanvasWide = !_projectCanvasWide;
+            ProjectCanvasPane.MaxWidth = _projectCanvasWide ? double.PositiveInfinity : ProjectCanvasNormalMaxWidth;
+            ProjectCanvasExpandButton.ToolTip = _projectCanvasWide ? "Restore canvas size" : "Expand canvas";
+            if (ProjectCanvasExpandButton.Content is System.Windows.Shapes.Path icon)
+                icon.Data = Geometry.Parse(_projectCanvasWide
+                    ? "M4,9 L9,9 L9,4 M15,4 L15,9 L20,9 M20,15 L15,15 L15,20 M9,20 L9,15 L4,15"
+                    : "M4,9 L4,4 L9,4 M15,4 L20,4 L20,9 M20,15 L20,20 L15,20 M9,20 L4,20 L4,15");
+            if (!_isProjectCanvasShown)
+            {
+                SetProjectCanvasShown(true);
+                return;
+            }
+            ProjectCanvasPane.BeginAnimation(WidthProperty, null);
+            ProjectCanvasPane.Width = GetResponsiveProjectCanvasWidth();
         }
 
         private void RefreshRenderedWorkplaceCards()
@@ -3619,10 +3697,20 @@ namespace Malx_AI
             }, DispatcherPriority.Loaded);
         }
 
+        private ChatScrollFollower? _chatScrollFollower;
+
+        /// <summary>Keeps the newest text in view, unless the reader scrolled up to read.</summary>
+        private void FollowChatToEnd() => _chatScrollFollower?.FollowIfFollowing();
+
+        /// <summary>A message was sent or a session opened: jump to the end and follow again.</summary>
+        private void ResumeChatFollow() => _chatScrollFollower?.Resume();
+
         private void ChatScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
         {
             if (sender is not ScrollViewer scrollViewer)
                 return;
+
+            _chatScrollFollower?.NoteWheel(e.Delta);
 
             double nextOffset = scrollViewer.VerticalOffset - (e.Delta / 3.0);
             nextOffset = Math.Max(0, Math.Min(nextOffset, scrollViewer.ScrollableHeight));
@@ -4023,7 +4111,7 @@ namespace Malx_AI
             bar.Foreground = brush;
             label.Foreground = percent >= 75
                 ? brush
-                : AppBrushCache.Get(Color.FromRgb(138, 130, 121));
+                : AppTheme.Brush(p => p.TextMuted);
 
             string details = $"{role}: approximately {used:N0} of {capacity:N0} tokens ({percent:F0}%).";
             label.ToolTip = details;
@@ -4130,7 +4218,7 @@ namespace Malx_AI
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 e.Effects = DragDropEffects.Copy;
-                DropZone.Background = new SolidColorBrush(Color.FromRgb(42, 40, 38));
+                DropZone.Background = AppTheme.Brush(p => p.SurfaceHover);
             }
 
             e.Handled = true;
@@ -4138,7 +4226,7 @@ namespace Malx_AI
 
         private void DropZone_Drop(object sender, DragEventArgs e)
         {
-            DropZone.Background = new SolidColorBrush(Color.FromRgb(23, 22, 21));
+            DropZone.Background = AppTheme.Brush(p => p.Background);
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 var files = (string[])e.Data.GetData(DataFormats.FileDrop);
@@ -4419,10 +4507,14 @@ namespace Malx_AI
         private string ComposeCouncilSystemPrompt(string systemPrompt, CouncilRole role, CouncilRunContext? context, int documentCharBudget)
         {
             string prompt = (systemPrompt ?? string.Empty).Trim();
+            // Council and Single Model have no use_skill tool, so a model that can judge Skills gets
+            // them in the prompt; before, it saw only their names and could not use them at all.
+            bool capableModel = IsBuilderCapableOfGuidedSkills();
             string capabilityInstruction = AxiomCapabilityRegistry.Shared.BuildSystemInstruction(
                 context?.UserPrompt ?? string.Empty,
                 "Workplace / Council or Single Model",
-                includeMatchedSkills: false);
+                includeMatchedSkills: capableModel,
+                capableModel: capableModel);
             if (!string.IsNullOrWhiteSpace(capabilityInstruction))
                 prompt = string.IsNullOrWhiteSpace(prompt) ? capabilityInstruction : prompt + "\n\n" + capabilityInstruction;
 
@@ -4702,7 +4794,7 @@ namespace Malx_AI
 
         private void ClearDocuments_Click(object sender, RoutedEventArgs e)
         {
-            if (MessageBox.Show(
+            if (AxiomDialog.Show(
                     "Remove every file retained in this Workplace project's knowledge base? This cannot be undone.",
                     "Clear Project Knowledge Base",
                     MessageBoxButton.YesNo,
@@ -4994,7 +5086,7 @@ namespace Malx_AI
                 Height = 178,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 ResizeMode = ResizeMode.NoResize,
-                Background = new SolidColorBrush(Color.FromRgb(23, 22, 21)),
+                Background = AppTheme.Brush(p => p.Background),
                 Foreground = new SolidColorBrush(Color.FromRgb(237, 232, 227)),
                 ShowInTaskbar = false
             };
@@ -11706,6 +11798,10 @@ namespace Malx_AI
 
         private async Task SendQueryAsync()
         {
+            // Sending ends voice typing; what was heard so far is already in the box.
+            await _dictation.StopQuietlyAsync();
+            if (_scriptedTurnPrompt == null && TryHandleGoalCommand())
+                return;
             bool ownsRun = !_isProcessing;
             using var evidence = new ConversationEvidence(AppDataPaths.Root, "workplace-" + _projectKnowledgeBaseId,
                 string.Join("\n\n", _chatCards.Select(c => c.Role + ":\n" + c.Content)) + "\nCurrent user request:\n" + QueryInput.Text);
@@ -11765,7 +11861,7 @@ namespace Malx_AI
             _councilUpdates.Post(text);
             AppendVisibleNotice("Got it. Your message joins the next step of this run.");
             LogActivity("Workplace: message queued for the running council.");
-            ChatScrollViewer?.ScrollToEnd();
+            FollowChatToEnd();
             return true;
         }
 
@@ -11799,6 +11895,8 @@ namespace Malx_AI
 
         private async Task SendQueryCoreAsync()
         {
+            _ = BackendLogService.LogEventAsync("Workplace.Send",
+                $"processing:{_isProcessing} agent:{_agentEnabled} cloud:{_isCloudModeEnabled} hybrid:{_isHybridLocalCouncilSelected} single:{_isSingleModelMode} chars:{(QueryInput.Text ?? string.Empty).Length} scripted:{_scriptedTurnPrompt != null}");
             if (_isProcessing)
             {
                 // A running agent takes the message at its next step; anything else says plainly
@@ -11808,23 +11906,26 @@ namespace Malx_AI
                 return;
             }
 
-            List<string> pendingImagePaths = _documents
+            // A goal or review run brings its own brief and leaves the user's draft and attachments alone.
+            bool scriptedRun = _scriptedTurnPrompt != null;
+            List<string> pendingImagePaths = scriptedRun ? new List<string>() : _documents
                 .Where(d => d.IsPending && d.IsImage && !string.IsNullOrWhiteSpace(d.FilePath))
                 .Select(d => d.FilePath)
                 .ToList();
-            bool hasPendingAttachments = _documents.Any(d => d.IsPending);
+            bool hasPendingAttachments = !scriptedRun && _documents.Any(d => d.IsPending);
 
-            if (string.IsNullOrWhiteSpace(QueryInput.Text) && !string.IsNullOrWhiteSpace(_lastCancelledRunPrompt) && !hasPendingAttachments)
+            if (!scriptedRun && string.IsNullOrWhiteSpace(QueryInput.Text) && !string.IsNullOrWhiteSpace(_lastCancelledRunPrompt) && !hasPendingAttachments)
             {
                 QueryInput.Text = _lastCancelledRunPrompt;
             }
 
-            if (string.IsNullOrWhiteSpace(QueryInput.Text) && !hasPendingAttachments)
+            if (!scriptedRun && string.IsNullOrWhiteSpace(QueryInput.Text) && !hasPendingAttachments)
             {
                 AppendChat("error", "Query is empty.");
                 return;
             }
-            ApplyReplyContextToQuery();
+            if (!scriptedRun)
+                ApplyReplyContextToQuery();
 
             bool hasRequiredLocalModel = _isSingleModelMode
                 ? !string.IsNullOrWhiteSpace(_singleModel.ModelPath)
@@ -11832,7 +11933,9 @@ namespace Malx_AI
                   || !string.IsNullOrWhiteSpace(_council[CouncilRole.Critic].ModelPath);
             if (!hasRequiredLocalModel && !_isCloudModeEnabled)
             {
-                AppendChat("error", _isSingleModelMode ? "Load a single model first." : "Load at least one council model.");
+                // A visible line: an "error" one only reaches the notification bell, so Send
+                // looked like it did nothing.
+                AppendVisibleNotice("Choose a model first: pick a cloud, Hybrid Local or local model in the model menu at the top.");
                 return;
             }
 
@@ -11843,8 +11946,9 @@ namespace Malx_AI
                     LoadCustomEndpointForWorkplace();
                     if (!_openRouterChatService.HasValidCustomEndpoint)
                     {
-                        AppendChat("error", "Hybrid Local needs a custom endpoint configured in Settings.");
+                        AppendVisibleNotice("Hybrid Local needs a custom endpoint configured in Settings.");
                         _isProcessing = false;
+                        ReportAgentActivity(null);
                         SendButton.IsEnabled = true;
                         StopButton.IsEnabled = false;
                         return;
@@ -11856,7 +11960,7 @@ namespace Malx_AI
                     LoadManagedEndpointForWorkplace();
                     if (!_openRouterChatService.HasValidCloudCredential)
                     {
-                        AppendChat("error", "Workplace cloud mode needs an Axiom subscription or a valid OpenRouter API key in Settings.");
+                        AppendVisibleNotice("Workplace cloud mode needs an Axiom subscription or a valid OpenRouter API key in Settings.");
                         return;
                     }
 
@@ -11888,21 +11992,24 @@ namespace Malx_AI
             RefineButton.Visibility = Visibility.Collapsed;
             RevisionNoticeBlock.Text = "Issues were found and the output was revised.";
             RevisionNoticeBlock.Visibility = Visibility.Collapsed;
-            string userQuery = (QueryInput.Text ?? string.Empty).Trim();
+            string userQuery = scriptedRun ? _scriptedTurnPrompt! : (QueryInput.Text ?? string.Empty).Trim();
             _liveBrowser.Reset();
             CloseWorkplaceMentionPopup();
             if (userQuery.Length == 0)
                 userQuery = pendingImagePaths.Count > 0 ? "Analyze the attached image(s)." : "Analyze the attached file(s).";
-            EnsureAutoSessionTitle(userQuery);
+            EnsureAutoSessionTitle(scriptedRun && _scriptedTurnTitle != null ? _scriptedTurnTitle : userQuery);
             EnsureSessionTrackerUpdated(userQuery, "Starting task...");
             ReportAgentActivity("Working");
             _submittedRunPrompt = userQuery;
             _lastCancelledRunPrompt = string.Empty;
             string userInstruction = userQuery;
-            QueryInput.Text = string.Empty;
-            foreach (DocumentInfo doc in _documents)
+            if (!scriptedRun)
             {
-                doc.IsPending = false;
+                QueryInput.Text = string.Empty;
+                foreach (DocumentInfo doc in _documents)
+                {
+                    doc.IsPending = false;
+                }
             }
             RefreshWorkplaceAttachmentTray();
             Guid? refinementParentId = null;
@@ -11920,6 +12027,13 @@ namespace Malx_AI
             {
                 // A message sent mid-run is already in the chat where the user wrote it.
                 _councilFollowUpAlreadyShown = false;
+            }
+            else if (_scriptedTurnDisplay != null)
+            {
+                // A goal or review run: the chat shows a short version, the model gets the whole brief.
+                AppendChat("user", _scriptedTurnDisplay, pendingImagePaths);
+                _chatHistory.Add(("user", _scriptedTurnDisplay));
+                _scriptedTurnDisplay = null;
             }
             else
             {
@@ -12238,7 +12352,8 @@ namespace Malx_AI
                     runContext,
                     decomposition,
                     _isWebSearchEnabled,
-                    _documents.Count);
+                    _documents.Count,
+                    ConstraintLedger.BuildBlock(EarlierUserTurns(_chatHistory, userQuery)));
                 contextState.TaskContract = BuildCouncilGoalContractBlock(runContext.GoalContract)
                     + BuildCouncilCapabilityCard(_isWebSearchEnabled, runContext.IsCloudExecution, _connectedWorkspace.CodebaseEditAccessEnabled);
                 runContext.Complexity = EstimateTaskComplexity(decomposition.Requirements.Count);
@@ -14378,7 +14493,7 @@ namespace Malx_AI
                 string finishedRole = runContext.RevisionTriggered ? "Builder revision finished." : "Builder finished.";
                 string issueLabel = criticFindings == 1 ? "issue" : "issues";
                 CouncilRunFinished?.Invoke($"{finishedRole} Critic: {criticFindings} {issueLabel} found.");
-                ChatScrollViewer.ScrollToEnd();
+                FollowChatToEnd();
             }
             catch (OperationCanceledException)
             {
@@ -14453,6 +14568,7 @@ namespace Malx_AI
                 MemoryFocusBlock.Text = "Memory Focus: None";
 
                 _isProcessing = false;
+                ReportAgentActivity(null);
                 SendButton.IsEnabled = true;
                 StopButton.IsEnabled = false;
                 _activeTaskComplexity = TaskComplexity.Moderate;
@@ -16912,7 +17028,7 @@ namespace Malx_AI
                     _chatCards.Add(liveCard);
                     _streamingCouncilCards[liveRoleKey] = liveCard;
                     _toolStepCard = liveCard;
-                    ChatScrollViewer?.ScrollToEnd();
+                    FollowChatToEnd();
                 }, DispatcherPriority.Background);
             }
 
@@ -17915,7 +18031,7 @@ namespace Malx_AI
                     CanvasArtifactVirtualHostName,
                     CanvasArtifactVirtualRoot,
                     CoreWebView2HostResourceAccessKind.Allow);
-                await WebView2OfflinePolicy.ConfigureAsync(webView.CoreWebView2, CanvasArtifactVirtualHostName);
+                await WebView2OfflinePolicy.ConfigureAsync(webView.CoreWebView2, CanvasArtifactVirtualHostName, CanvasProjectVirtualHostName);
 
                 // Solid backdrop matching the canvas pane (NotebookBackgroundBrush #171615).
                 // A fully transparent default background renders as a black void on some GPU
@@ -18292,6 +18408,31 @@ namespace Malx_AI
             _canvasArtifactNavSource = html;
             _canvasArtifactNavRetried = false;
             _canvasArtifactNavOk = false;
+
+            // A page opened from disk gets its folder behind a base URL, so files beside it
+            // (a local three.min.js, textures, models) load; three.js from a CDN is answered
+            // from Axiom's bundled copy either way.
+            string? baseHref = null;
+            if (_canvasDiskHtml is { } disk && string.Equals(disk.Content, html, StringComparison.Ordinal) && Directory.Exists(disk.Folder))
+            {
+                try
+                {
+                    if (!string.Equals(_canvasProjectMappedFolder, disk.Folder, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (_canvasProjectMappedFolder != null)
+                            webView.CoreWebView2.ClearVirtualHostNameToFolderMapping(CanvasProjectVirtualHostName);
+                        webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
+                            CanvasProjectVirtualHostName, disk.Folder, Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.Allow);
+                        _canvasProjectMappedFolder = disk.Folder;
+                    }
+                    baseHref = $"https://{CanvasProjectVirtualHostName}/";
+                }
+                catch (Exception ex)
+                {
+                    _ = BackendLogService.LogErrorAsync("Workplace.CanvasProjectFolder", ex);
+                }
+            }
+            html = ArtifactLibraries.PrepareHtml(html, baseHref);
 
             try
             {
@@ -18832,6 +18973,9 @@ namespace Malx_AI
         private static bool IsCouncilDisplayRole(string role) =>
             role is "agent" or "architect" or "builder" or "critic" or "critic-final";
 
+        /// <summary>A Single Model answer's reasoning, applied to the next agent card AppendChat adds or finalizes.</summary>
+        private (string Text, TimeSpan Elapsed)? _pendingCardThinking;
+
         private void AppendChat(string role, string content, IReadOnlyList<string>? attachedImagePaths = null)
         {
             if (!Dispatcher.CheckAccess())
@@ -18846,14 +18990,23 @@ namespace Malx_AI
             if (IsCouncilDisplayRole(role))
                 content = SanitizeCouncilDisplayText(content);
 
+            (string Text, TimeSpan Elapsed)? thinking = null;
+            if (role is "agent" or "builder" or "assistant" && _pendingCardThinking != null)
+            {
+                thinking = _pendingCardThinking;
+                _pendingCardThinking = null;
+            }
+
             // Finalize an existing streaming card for this role rather than adding a duplicate card.
             if (_streamingCouncilCards.TryGetValue(role, out WorkplaceChatMessage? streamCard))
             {
+                if (thinking is { } streamThinking)
+                    streamCard.SetThinking(streamThinking.Text, streamThinking.Elapsed);
                 streamCard.Content = WorkplaceRunSteps.AppendStepsFooter(content.Trim(), streamCard.ActivitySteps);
                 _streamingCouncilCards.Remove(role);
                 if (ReferenceEquals(_toolStepCard, streamCard))
                     _toolStepCard = null;
-                Dispatcher.InvokeAsync(() => ChatScrollViewer?.ScrollToEnd(), DispatcherPriority.Background);
+                Dispatcher.InvokeAsync(FollowChatToEnd, DispatcherPriority.Background);
                 UpdateWorkplaceTokenUsageIndicator();
                 RequestWorkspaceStateSave();
                 return;
@@ -18866,6 +19019,8 @@ namespace Malx_AI
                 AttachedImagePaths = attachedImagePaths?.ToList() ?? new List<string>(),
                 ModelLabel = role == "agent" ? GetAgentCardModelName() : null
             };
+            if (thinking is { } cardThinking)
+                message.SetThinking(cardThinking.Text, cardThinking.Elapsed);
 
             if (NotificationRoles.Contains(role))
             {
@@ -18889,7 +19044,8 @@ namespace Malx_AI
             else
             {
                 _chatCards.Add(message);
-                Dispatcher.InvokeAsync(() => ChatScrollViewer?.ScrollToEnd(), System.Windows.Threading.DispatcherPriority.Background);
+                Dispatcher.InvokeAsync(string.Equals(role, "user", StringComparison.OrdinalIgnoreCase) ? ResumeChatFollow : FollowChatToEnd,
+                    System.Windows.Threading.DispatcherPriority.Background);
             }
 
             UpdateWorkplaceTokenUsageIndicator();
@@ -19107,9 +19263,12 @@ namespace Malx_AI
                     Timestamp = c.Timestamp,
                     AttachedImagePaths = c.AttachedImagePaths?.ToList() ?? new List<string>(),
                     FileChanges = c.FileChanges.ToList(),
-                    ModelLabel = c.ModelLabel
+                    ModelLabel = c.ModelLabel,
+                    CheckpointRoot = c.CheckpointRoot,
+                    Thinking = c.ThinkingContent.Length > 0 ? c.ThinkingContent : null
                 }).ToList(),
                 SystemNotifications = new List<WorkplaceChatMessageDto>(),
+                Goal = _goal,
                 ProjectKnowledgeBaseId = _projectKnowledgeBaseId,
                 Documents = _documents.Select(d => new WorkplaceDocumentDto
                 {
@@ -20187,6 +20346,7 @@ namespace Malx_AI
             finally
             {
                 _isProcessing = false;
+                ReportAgentActivity(null);
                 SendButton.IsEnabled = true;
                 StopButton.IsEnabled = false;
                 _activeCouncilWebPrompt = previousActiveCouncilWebPrompt;
@@ -20267,6 +20427,7 @@ namespace Malx_AI
             finally
             {
                 _isProcessing = false;
+                ReportAgentActivity(null);
                 SendButton.IsEnabled = true;
                 StopButton.IsEnabled = false;
                 if (_cancellationTokenSource?.IsCancellationRequested == false)
@@ -20309,7 +20470,7 @@ namespace Malx_AI
                 return;
             }
 
-            var formatResult = MessageBox.Show("Export Council output as Markdown? Click No for plain text.", "Export Format", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            var formatResult = AxiomDialog.Show("Export Council output as Markdown? Click No for plain text.", "Export Format", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
             if (formatResult == MessageBoxResult.Cancel)
                 return;
 
@@ -20389,7 +20550,7 @@ namespace Malx_AI
             LogActivity($"Manual sandbox run: {lang}");
             string result = await ExecuteCodeSandboxAsync(code, lang);
             AppendChat("sandbox", $"{lang} output:\n{result}");
-            ChatScrollViewer.ScrollToEnd();
+            FollowChatToEnd();
         }
 
         private static string ExtractCodeBlock(string content, string language)

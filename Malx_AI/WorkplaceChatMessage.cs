@@ -18,6 +18,9 @@ namespace Malx_AI
         string ActionLabel,
         string? InlineContent = null);
 
+    /// <summary>A screenshot shown on a card: its small preview and the file or data: URL it came from.</summary>
+    public sealed record ViewedImageItem(ImageSource Thumbnail, string Source);
+
     public sealed class WorkplaceChatMessage : INotifyPropertyChanged
     {
         private string _content = "";
@@ -31,6 +34,7 @@ namespace Malx_AI
         private IReadOnlyList<WorkplaceCanvasFileLink> _canvasFiles = Array.Empty<WorkplaceCanvasFileLink>();
         private bool _fileChangesExpanded;
         private bool _canUndoFileChanges;
+        private bool _isCompacting;
 
         public IReadOnlyList<WorkplaceCanvasFileLink> CanvasFiles
         {
@@ -84,6 +88,123 @@ namespace Malx_AI
 
         public string Role { get; init; } = "system";
 
+        /// <summary>
+        /// On a user message that started an Agent Access run: the folder of that run's undo record.
+        /// Rewinding to this message undoes this run and every later one, newest first.
+        /// </summary>
+        public string? CheckpointRoot { get; set; }
+
+        /// <summary>User messages can be rewound to (the conversation, and files when runs followed).</summary>
+        public bool CanRewind => string.Equals(Role, "user", StringComparison.Ordinal);
+
+        /// <summary>A "compaction" row whose compaction is still running (shimmers; the text says what is happening).</summary>
+        public bool IsCompacting
+        {
+            get => _isCompacting;
+            set { _isCompacting = value; OnPropertyChanged(); }
+        }
+
+        private string _thinkingContent = string.Empty;
+        private bool _isThinkingExpanded;
+        private bool _isThinkingWorking;
+        private DateTime? _thinkingStartedUtc;
+        private TimeSpan? _thinkingElapsed;
+
+        /// <summary>
+        /// The model's own reasoning during this run, when the provider returns it. Shown as a
+        /// collapsed "Thought for …" block above the answer (the same ThinkingTrace as Normal Chat).
+        /// </summary>
+        public string ThinkingContent
+        {
+            get => _thinkingContent;
+            set
+            {
+                _thinkingContent = value ?? string.Empty;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(HasThinking));
+                OnPropertyChanged(nameof(ThinkingSettledLabel));
+            }
+        }
+
+        public bool HasThinking => _thinkingContent.Length > 0 || _isThinkingWorking;
+
+        public bool IsThinkingExpanded
+        {
+            get => _isThinkingExpanded;
+            set { _isThinkingExpanded = value; OnPropertyChanged(); }
+        }
+
+        /// <summary>True from the first reasoning of a run until the run ends.</summary>
+        public bool IsThinkingWorking
+        {
+            get => _isThinkingWorking;
+            set
+            {
+                if (_isThinkingWorking == value)
+                    return;
+                _isThinkingWorking = value;
+                if (!value && _thinkingStartedUtc is DateTime started)
+                    _thinkingElapsed = DateTime.UtcNow - started;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(HasThinking));
+                OnPropertyChanged(nameof(ThinkingSettledLabel));
+            }
+        }
+
+        public string ThinkingSettledLabel => Malx_AI.Controls.ThinkingTraceModel.SettledReasoningLabel(_thinkingElapsed, null);
+
+        /// <summary>The whole reasoning of a finished answer, with how long the model took.</summary>
+        public void SetThinking(string reasoning, TimeSpan? elapsed)
+        {
+            _thinkingElapsed = elapsed;
+            _isThinkingWorking = false;
+            ThinkingContent = (reasoning ?? string.Empty).Trim();
+            OnPropertyChanged(nameof(IsThinkingWorking));
+        }
+
+        // True after a turn's reasoning is complete: the next piece starts a new paragraph.
+        private bool _thinkingTurnClosed;
+
+        /// <summary>Adds one turn's reasoning; turns are separated by a blank line.</summary>
+        public void AppendThinking(string reasoning)
+        {
+            string text = (reasoning ?? string.Empty).Trim();
+            if (text.Length == 0)
+                return;
+            _thinkingStartedUtc ??= DateTime.UtcNow;
+            IsThinkingWorking = true;
+            ThinkingContent = _thinkingContent.Length == 0 ? text : _thinkingContent + "\n\n" + text;
+            _thinkingTurnClosed = true;
+        }
+
+        /// <summary>Reasoning as it streams, so a long think shows progress instead of a bare timer.</summary>
+        public void AppendThinkingLive(string delta)
+        {
+            if (string.IsNullOrEmpty(delta))
+                return;
+            _thinkingStartedUtc ??= DateTime.UtcNow;
+            IsThinkingWorking = true;
+            string separator = _thinkingTurnClosed && _thinkingContent.Length > 0 ? "\n\n" : string.Empty;
+            _thinkingTurnClosed = false;
+            ThinkingContent = _thinkingContent + separator + (separator.Length > 0 ? delta.TrimStart() : delta);
+        }
+
+        /// <summary>The turn whose reasoning streamed live has ended.</summary>
+        public void CloseThinkingTurn() => _thinkingTurnClosed = true;
+
+        /// <summary>
+        /// Empties the live thinking block: an agent step's thinking has moved into its step
+        /// list as a "Thinking process" row.
+        /// </summary>
+        public void ClearLiveThinking()
+        {
+            _thinkingTurnClosed = false;
+            _thinkingStartedUtc = null;
+            _isThinkingWorking = false;
+            ThinkingContent = string.Empty;
+            OnPropertyChanged(nameof(IsThinkingWorking));
+        }
+
         /// <summary>Tool steps a Council or Single Model role took while this card was live.</summary>
         public List<string> ActivitySteps { get; } = new();
 
@@ -112,11 +233,28 @@ namespace Malx_AI
                 _viewedImagePaths = value ?? Array.Empty<string>();
                 _viewedImagesCache = null;
                 OnPropertyChanged(nameof(ViewedImages));
+                OnPropertyChanged(nameof(ViewedImageItems));
                 OnPropertyChanged(nameof(HasViewedImages));
             }
         }
         public IReadOnlyList<ImageSource> ViewedImages => _viewedImagesCache ??= LoadImageSources(_viewedImagePaths, 160);
         public bool HasViewedImages => ViewedImages.Count > 0;
+
+        /// <summary>The screenshots with where each came from, so a click can open the full picture.</summary>
+        public IReadOnlyList<ViewedImageItem> ViewedImageItems
+        {
+            get
+            {
+                var items = new List<ViewedImageItem>();
+                foreach (string source in _viewedImagePaths)
+                {
+                    IReadOnlyList<ImageSource> thumb = LoadImageSources([source], 160);
+                    if (thumb.Count == 1)
+                        items.Add(new ViewedImageItem(thumb[0], source));
+                }
+                return items;
+            }
+        }
 
         public bool HasAttachedImages => AttachedImages.Count > 0;
 
@@ -187,6 +325,7 @@ namespace Malx_AI
                 OnPropertyChanged(nameof(HasExecutionSteps));
                 OnPropertyChanged(nameof(ExecutionStepsLabel));
                 OnPropertyChanged(nameof(ExecutionStepsDocument));
+                OnPropertyChanged(nameof(ExecutionStepsView));
             }
         }
 
@@ -203,7 +342,20 @@ namespace Malx_AI
         private WorkplaceExecutionSummary ExecutionSummary => _executionSummary ??=
             WorkplaceExecutionSummary.Parse(Content, !string.Equals(Role, "user", StringComparison.OrdinalIgnoreCase));
         public bool HasExecutionSteps => ExecutionSummary.Count > 0;
-        public string ExecutionStepsLabel => AgentCardMarkup.WorkedForLabel(ExecutionSummary.Count);
+        public string ExecutionStepsLabel => AgentActivityRows.Summary(ExecutionStepLines);
+
+        private IReadOnlyList<string> ExecutionStepLines => ExecutionSummary.Steps.Split('\n')
+            .Select(line => line.TrimStart().StartsWith("- ", StringComparison.Ordinal) ? line.TrimStart()[2..] : line)
+            .Where(line => !string.IsNullOrWhiteSpace(line))
+            .ToList();
+
+        /// <summary>
+        /// A finished run's steps: the summary line, closed, opening to a row per step. A new
+        /// control per read, for the same reason as the documents below.
+        /// </summary>
+        public System.Windows.UIElement? ExecutionStepsView => ExecutionSummary.Count == 0
+            ? null
+            : new AgentActivityView(ExecutionStepLines, AgentActivityView.DonePrefix + AgentActivityView.StableHash(ExecutionSummary.Steps), openByDefault: false);
         public FlowDocument ExecutionStepsDocument => WorkplaceMarkdownDocumentFactory.Create(
             // The steps in the expander read as muted one-liners, like the live card.
             AgentCardMarkup.Activity(ExecutionSummary.Steps.Split('\n')
@@ -276,6 +428,7 @@ namespace Malx_AI
             "warning" => "Warning",
             "notice" => "Notice",
             "memory" => "Memory",
+            "compaction" => "Context",
             _ => "System"
         };
 

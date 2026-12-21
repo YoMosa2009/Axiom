@@ -29,8 +29,10 @@ namespace Malx_AI
             }
         }
 
-        private string BuildAttachedCapabilityInstruction(string userMessage, string surfaceName)
-            => _capabilityRegistry.BuildSystemInstruction(userMessage, surfaceName);
+        private string BuildAttachedCapabilityInstruction(string userMessage, string surfaceName,
+            bool capableModel = false, bool skillToolAvailable = false)
+            => _capabilityRegistry.BuildSystemInstruction(userMessage, surfaceName,
+                capableModel: capableModel, skillToolAvailable: skillToolAvailable);
 
         private void OpenSkills_Click(object sender, RoutedEventArgs e)
         {
@@ -137,7 +139,7 @@ namespace Malx_AI
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "Create Skill", MessageBoxButton.OK, MessageBoxImage.Warning);
+                AxiomDialog.Show(this, ex.Message, "Create Skill", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
     }

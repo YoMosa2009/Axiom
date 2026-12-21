@@ -58,7 +58,6 @@ namespace Malx_AI
             NavigationBar.Padding = new Thickness(0);
             double chatLeftPad = compact ? 20 : 28;
             ChatHeaderBorder.Padding = compact ? new Thickness(chatLeftPad, 10, 20, 2) : new Thickness(chatLeftPad, 14, 28, 4);
-            TokenUsagePanel.Width = compact ? 300 : wide ? 380 : 340;
             // Bottom padding stays small: it is a dead band inside the scroll viewport where
             // messages are clipped, which read as an empty strip above the composer.
             UpdateChatLaneLayout();

@@ -130,6 +130,7 @@ namespace Malx_AI
                 "Never expose hidden reasoning, scratch work, tool protocol text, or a plan unless the user explicitly asks for a plan. " +
                 "For code, return complete executable source. For ordinary questions, answer directly. " +
                 "The Project Canvas is offline, so HTML/SVG artifacts must be self-contained with inline CSS/JavaScript and no external URLs, CDNs, fonts, images, or libraries. " +
+                "The one exception: " + ArtifactLibraries.PromptNote + " " +
                 "Use attached documents, retrieved project knowledge, calculator results, web evidence, and connected-workspace context as authoritative only for what they actually contain." +
                 AgenticPauseRule;
 
@@ -262,7 +263,13 @@ namespace Malx_AI
             EnsureSessionTrackerUpdated(runContext.UserPrompt, "Running single model task...");
             string systemPrompt = BuildSingleModelSystemPrompt(runContext)
                 + $"\n\n[MANDATORY TRACKER FILE]\nUpdate '{GetOrResolveTrackerFilePath()}' if using workspace files.";
+            // Cloud and Hybrid Single Model runs may ask through the question card (ask_user).
+            if (_isCloudModeEnabled)
+                systemPrompt += "\n\n" + AskUserPolicy.Instructions(BeginAskUserSession(capableModel: true));
+            else
+                _askUserSession = null;
             string payload = BuildSingleModelPayload(runContext, contextState, knowledgePacket, hasKnowledge, sharedVocabularySection);
+            DateTime modelStartedUtc = DateTime.UtcNow;
             ReasoningParser.ParsedResponse result = await ExecuteCouncilRoleAsync(
                 CouncilRole.Builder,
                 systemPrompt,
@@ -312,6 +319,9 @@ namespace Malx_AI
 
             runContext.BuilderOutput = output;
             runContext.BuilderThinking = result.ThinkingContent;
+            // Shown on the answer card as a collapsed "Thought for …" block (AppendChat applies it).
+            if (result.HasThinking && !string.IsNullOrWhiteSpace(result.ThinkingContent))
+                _pendingCardThinking = (result.ThinkingContent!, DateTime.UtcNow - modelStartedUtc);
             runContext.BuilderProducedCode = DetectCodeOutput(output).IsCode;
             runContext.PipelineMetadata.Add(new StageMetadata { StageName = "Single Agent" });
             contextState.BuilderOutput = output;
@@ -408,7 +418,7 @@ namespace Malx_AI
                 ? $"Agent finished with {verificationFailures.Count} unresolved requirement(s)."
                 : "Agent finished successfully.");
             SavePersistedSession();
-            ChatScrollViewer.ScrollToEnd();
+            FollowChatToEnd();
         }
 
         private async Task<(string Output, bool Captured)> CaptureSingleModelWorkspacePatchAsync(

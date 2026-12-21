@@ -76,6 +76,28 @@ namespace Malx_AI
         public const string CreatorStudioPluginId = "creator-studio";
 
         private const int MaxInjectedInstructionChars = 9000;
+
+        /// <summary>Room for Skills given to a model that can weigh them (cloud, Hybrid Local, 10B+ local).</summary>
+        private const int MaxGuidedInstructionChars = 16000;
+
+        /// <summary>
+        /// How a model that can judge relevance (cloud, Hybrid Local, or a 10B+ local model) is
+        /// told to use Skills. Smaller models keep the plain keyword-matched procedures.
+        /// </summary>
+        /// <remarks>
+        /// Owner request (2026-12-20): most Skills are knowledge (design, coding, UI), not app
+        /// actions, and models should use them by judgement. Before, a Skill reached the model
+        /// only when the message contained one of its exact words, Workplace Single Model and
+        /// Council saw only the catalog with no way to read a Skill, and nothing said a Skill was
+        /// expertise to apply rather than something that runs.
+        /// </remarks>
+        internal const string GuidedSkillRules =
+            "How to use Skills: a guidance Skill is expertise or a house style for a subject (for example design, UI, coding, writing). "
+            + "It does nothing in the app by itself; you use it by following it in your own work. "
+            + "Decide by the subject of the request, not by its exact words: a UI or design Skill applies to anything that builds or styles an interface, "
+            + "a coding Skill to any code you write, a writing Skill to any text you draft. Apply every Skill that fits, ignore the rest, "
+            + "and keep following it for the whole answer. Do not mention Skills unless asked. "
+            + "A deliverable Skill shapes a Project Canvas artifact and applies only when the user wants that artifact.";
         private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
         private static readonly char[] ActivationSeparators = [',', ';', '\r', '\n', '|'];
         private readonly object _gate = new();
@@ -224,6 +246,11 @@ namespace Malx_AI
             {
                 EnsureLoaded();
                 AxiomSkillDefinition? skill = FindCanvasSkill(Skills.Where(item => item.IsAttached).ToList(), userMessage);
+                // A plain "make me a PDF report" or "create a slide deck" should get the built-in
+                // Skill's contract even when the user never attached it: they should not need to
+                // know Skills exist to get a well-formed deliverable.
+                if (skill == null && NormalChatToolHarness.LooksLikeCanvasRequest(userMessage))
+                    skill = FindCanvasSkill(Skills.Where(item => item.IsBuiltIn).ToList(), userMessage);
                 return skill == null
                     ? null
                     : new SkillCanvasDirective(skill.Id, skill.Name, skill.DeliverableFormat, skill.CanvasContract, skill.SmallModelFormat);
@@ -271,7 +298,11 @@ namespace Malx_AI
                 .Count(term => term.Length >= 2 && normalized.Contains(term, StringComparison.OrdinalIgnoreCase));
         }
 
-        public string BuildSystemInstruction(string userMessage, string surfaceName, bool includeMatchedSkills = true)
+        /// <param name="includeMatchedSkills">Put Skill procedures in the prompt (false: catalog only, read with use_skill).</param>
+        /// <param name="capableModel">A cloud, Hybrid Local or 10B+ local model: Skills are offered by subject (<see cref="GuidedSkillRules"/>).</param>
+        /// <param name="skillToolAvailable">The model can call use_skill to read a Skill that did not fit in the prompt.</param>
+        public string BuildSystemInstruction(string userMessage, string surfaceName, bool includeMatchedSkills = true,
+            bool capableModel = false, bool skillToolAvailable = false)
         {
             lock (_gate)
             {
@@ -286,7 +317,11 @@ namespace Malx_AI
                 builder.AppendLine($"Surface: {surfaceName}. These capabilities are attached globally and apply regardless of the selected model or mode.");
                 builder.AppendLine("Use a capability only when it is relevant to the user's request. Attached Skills are procedures, not proof that an external action occurred. Plugins expose only the tools and connectors the Axiom host actually provides on this turn. Never claim that a file was created, code ran, the web was searched, or an external service changed unless a host tool result confirms it. If a requested exporter or tool is unavailable, provide the best directly usable fallback and state the limitation briefly.");
 
-                if (attachedSkills.Count > 0)
+                if (attachedSkills.Count > 0 && capableModel)
+                {
+                    AppendGuidedSkills(builder, attachedSkills, userMessage, includeMatchedSkills, skillToolAvailable);
+                }
+                else if (attachedSkills.Count > 0)
                 {
                     builder.AppendLine("Attached skill catalog:");
                     foreach (AxiomSkillDefinition skill in attachedSkills)
@@ -335,10 +370,74 @@ namespace Malx_AI
 
                 builder.Append("[/AXIOM ATTACHED CAPABILITIES]");
                 string result = builder.ToString();
-                return result.Length <= MaxInjectedInstructionChars
+                int cap = capableModel ? MaxGuidedInstructionChars + 2000 : MaxInjectedInstructionChars;
+                return result.Length <= cap
                     ? result
-                    : result[..MaxInjectedInstructionChars] + "\n[/AXIOM ATTACHED CAPABILITIES]";
+                    : result[..cap] + "\n[/AXIOM ATTACHED CAPABILITIES]";
             }
+        }
+
+        /// <summary>
+        /// Skills for a model that can judge which apply: the rules, then as many procedures as fit
+        /// (this turn's deliverable Skill first, then guidance Skills whose words the request
+        /// uses, then the other guidance Skills), and a catalog of the rest.
+        /// </summary>
+        private static void AppendGuidedSkills(StringBuilder builder, List<AxiomSkillDefinition> attachedSkills,
+            string userMessage, bool includeProcedures, bool skillToolAvailable)
+        {
+            builder.AppendLine(GuidedSkillRules);
+            AxiomSkillDefinition? canvasSkill = FindCanvasSkill(attachedSkills, userMessage);
+            List<AxiomSkillDefinition> guidance = attachedSkills.Where(skill => !skill.RendersToCanvas).ToList();
+            var ordered = new List<AxiomSkillDefinition>();
+            if (canvasSkill != null)
+                ordered.Add(canvasSkill);
+            ordered.AddRange(guidance.Where(skill => MatchesAnyTerm(userMessage, skill.ActivationTerms)));
+            ordered.AddRange(guidance.Where(skill => !ordered.Contains(skill)));
+
+            var loaded = new List<AxiomSkillDefinition>();
+            if (includeProcedures)
+            {
+                int room = MaxGuidedInstructionChars - builder.Length;
+                foreach (AxiomSkillDefinition skill in ordered)
+                {
+                    string block = RenderSkillBlock(skill);
+                    if (block.Length > room)
+                        continue;
+                    if (loaded.Count == 0)
+                        builder.AppendLine("Attached Skills (apply those that fit this request):");
+                    builder.Append(block);
+                    room -= block.Length;
+                    loaded.Add(skill);
+                }
+            }
+
+            List<AxiomSkillDefinition> rest = attachedSkills.Where(skill => !loaded.Contains(skill)).ToList();
+            if (rest.Count == 0)
+                return;
+            builder.AppendLine(skillToolAvailable
+                ? "More attached Skills (read one with use_skill and its exact name before work it applies to):"
+                : "More attached Skills:");
+            foreach (AxiomSkillDefinition skill in rest)
+            {
+                string kind = skill.RendersToCanvas ? "deliverable" : "guidance";
+                builder.AppendLine($"- {skill.Name} ({kind}): {skill.Description}");
+            }
+            List<string> likely = rest.Where(skill => !skill.RendersToCanvas && MatchesAnyTerm(userMessage, skill.ActivationTerms))
+                .Select(skill => skill.Name).ToList();
+            if (likely.Count > 0 && skillToolAvailable)
+                builder.AppendLine("Likely relevant to this request: " + string.Join(", ", likely) + ".");
+        }
+
+        private static string RenderSkillBlock(AxiomSkillDefinition skill)
+        {
+            var block = new StringBuilder();
+            string kind = skill.RendersToCanvas ? "deliverable" : "guidance";
+            block.AppendLine($"<skill name=\"{EscapeAttribute(skill.Name)}\" kind=\"{kind}\" about=\"{EscapeAttribute(skill.Description)}\">");
+            block.AppendLine(skill.Instructions.Trim());
+            if (!string.IsNullOrWhiteSpace(skill.Boundaries))
+                block.AppendLine("Limits: " + skill.Boundaries.Trim());
+            block.AppendLine("</skill>");
+            return block.ToString();
         }
 
         internal string ReadAttachedSkill(string name)

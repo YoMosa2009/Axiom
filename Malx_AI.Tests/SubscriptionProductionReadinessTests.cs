@@ -44,7 +44,7 @@ public sealed class SubscriptionProductionReadinessTests : IDisposable
         string providerName, string expectedOwner, string expectedModel)
     {
         UpstreamProviderKind kind = Enum.Parse<UpstreamProviderKind>(providerName, ignoreCase: true);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         UpstreamInferenceOptions options = kind == UpstreamProviderKind.DigitalOcean
             ? UpstreamInferenceOptions.DigitalOcean("do-fixture-key", expectedModel)
             : UpstreamInferenceOptions.DeepSeek("deepseek-fixture-key", expectedModel);
@@ -147,7 +147,7 @@ public sealed class SubscriptionProductionReadinessTests : IDisposable
     [Fact]
     public async Task AccountGateway_LiveStripeLifecycle_HandlesPaidFailedCanceledAndIdempotentRevocations()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         string dbPath = NewDbPath("lifecycle");
         var emailStub = new CaptureSignInEmail();
         var stripeHttp = new HttpClient(new StubStripeHandler(liveMode: true));
@@ -230,7 +230,7 @@ public sealed class SubscriptionProductionReadinessTests : IDisposable
     [Fact]
     public async Task AccountGateway_DuplicateCheckoutLock_ReusesOpenUrlAndClearsAfterPayment()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         string dbPath = NewDbPath("checkout-lock");
         var emailStub = new CaptureSignInEmail();
         var stripeHandler = new StubStripeHandler(liveMode: true);
@@ -273,7 +273,7 @@ public sealed class SubscriptionProductionReadinessTests : IDisposable
     [Fact]
     public async Task AccountGateway_FailedCheckoutRetry_UsesFreshIdempotencyKey()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         string dbPath = NewDbPath("checkout-retry-key");
         var emailStub = new CaptureSignInEmail();
         var stripeHandler = new StubStripeHandler(liveMode: true, failFirstCheckout: true);
@@ -419,7 +419,7 @@ public sealed class SubscriptionProductionReadinessTests : IDisposable
     [Fact]
     public async Task StripeProvisionLive_RequiresLiveKeyAndProvisionsPricePortalAndWebhook()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var handler = new StubStripeHandler(liveMode: true);
         using var http = new HttpClient(handler);
 
@@ -450,7 +450,7 @@ public sealed class SubscriptionProductionReadinessTests : IDisposable
     [Fact]
     public async Task AccountGateway_MaxActiveSubscribersCap_BlocksNewCheckoutsUntilSeatOpens()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         string dbPath = NewDbPath("seat-cap");
         var emailStub = new CaptureSignInEmail();
         var stripeHandler = new StubStripeHandler(liveMode: true, uniqueCustomers: true);

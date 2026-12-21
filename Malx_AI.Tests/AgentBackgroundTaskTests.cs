@@ -35,14 +35,16 @@ namespace Malx_AI.Tests
                 AgentBackgroundTaskSnapshot snap = mgr.StartBackgroundTask(
                     "Write-Output 'hello-from-bg'",
                     tempDir,
-                    wakeAfterSeconds: 5,
+                    // Generous: under a full parallel test run PowerShell alone can take over 5 s to
+                    // start, and the wake timer then fired before the task finished.
+                    wakeAfterSeconds: 60,
                     title: "Echo greeting");
 
                 Assert.False(string.IsNullOrWhiteSpace(snap.Id));
                 Assert.Equal("Echo greeting", snap.Title);
 
                 (AgentBackgroundTaskSnapshot? finalSnap, bool wokeByCompletion, string report) =
-                    await mgr.WaitForTaskOrWakeTimerAsync(snap.Id, 10, CancellationToken.None);
+                    await mgr.WaitForTaskOrWakeTimerAsync(snap.Id, 60, CancellationToken.None);
 
                 Assert.NotNull(finalSnap);
                 Assert.True(wokeByCompletion);
@@ -53,8 +55,13 @@ namespace Malx_AI.Tests
             }
             finally
             {
-                if (Directory.Exists(tempDir))
-                    Directory.Delete(tempDir, recursive: true);
+                // The shell can still hold its working folder for a moment after it exits.
+                for (int attempt = 0; attempt < 10 && Directory.Exists(tempDir); attempt++)
+                {
+                    try { Directory.Delete(tempDir, recursive: true); }
+                    catch (IOException) { await Task.Delay(200); }
+                    catch (UnauthorizedAccessException) { await Task.Delay(200); }
+                }
             }
         }
 
@@ -151,8 +158,13 @@ namespace Malx_AI.Tests
             }
             finally
             {
-                if (Directory.Exists(tempDir))
-                    Directory.Delete(tempDir, recursive: true);
+                // Same as above: under load the shell holds its folder a little longer.
+                for (int attempt = 0; attempt < 25 && Directory.Exists(tempDir); attempt++)
+                {
+                    try { Directory.Delete(tempDir, recursive: true); }
+                    catch (IOException) { await Task.Delay(200); }
+                    catch (UnauthorizedAccessException) { await Task.Delay(200); }
+                }
             }
         }
     }

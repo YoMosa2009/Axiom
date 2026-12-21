@@ -80,7 +80,7 @@ namespace Malx_AI
 
             ThemeStatusText.Text = saved
                 ? $"{palette.DisplayName} applied."
-                : $"{palette.DisplayName} · accent {palette.Accent}, background {palette.Background}, foreground {palette.Text}.";
+                : $"Using {palette.DisplayName}.";
 
             // The native caption is painted by DWM, not WPF, so it needs re-applying by hand.
             WindowTitleBarTheme.Apply(this);

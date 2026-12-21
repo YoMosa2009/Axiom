@@ -8,7 +8,9 @@ namespace Malx_AI.ComputerUse
 {
     internal static class ComputerUseUiCatalog
     {
-        private const int MaxTargets = 36;
+        // A pool, not what the model sees: ComputerUseTargetSelection picks the ones a prompt
+        // shows, task-relevant first. A cut of 36 here dropped Paint's colours and File menu.
+        private const int MaxTargets = 160;
 
         public static IReadOnlyList<ComputerUseUiTarget> Capture(IntPtr windowHandle, int screenX, int screenY, int screenWidth, int screenHeight)
         {
@@ -34,6 +36,10 @@ namespace Malx_AI.ComputerUse
                         continue;
 
                     string name = (info.Name ?? string.Empty).Trim();
+                    // The account button names the person ("Signed in as ..."); the model needs the
+                    // control, not the name, and the prompt may go to a cloud provider.
+                    if (name.StartsWith("Signed in as", StringComparison.OrdinalIgnoreCase))
+                        name = "Account";
                     Rect bounds = info.BoundingRectangle;
                     if (string.IsNullOrWhiteSpace(name) || bounds.Width < 8 || bounds.Height < 8 || !Intersects(bounds, screenX, screenY, screenWidth, screenHeight))
                         continue;
@@ -118,6 +124,10 @@ namespace Malx_AI.ComputerUse
                 {
                     var info = element.Current;
                     string name = (info.Name ?? string.Empty).Trim();
+                    // The account button names the person ("Signed in as ..."); the model needs the
+                    // control, not the name, and the prompt may go to a cloud provider.
+                    if (name.StartsWith("Signed in as", StringComparison.OrdinalIgnoreCase))
+                        name = "Account";
                     Rect bounds = info.BoundingRectangle;
                     if (info.IsOffscreen || name.Length == 0 || bounds.IsEmpty
                         || double.IsInfinity(bounds.Width) || double.IsInfinity(bounds.Height)

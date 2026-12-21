@@ -104,6 +104,30 @@ namespace Malx_AI
                 return;
             }
 
+            // Computer Use cannot do anything without the model reading screenshots, so a cloud
+            // model whose provider is failing right now is reported before the run, not after.
+            if (_isCloudModeEnabled && !_isHybridLocalCouncilSelected)
+            {
+                OpenRouterModelHealth health = await _openRouterChatService.GetModelHealthAsync(GetEffectiveCouncilModelId());
+                if (health.IsDown)
+                {
+                    AppendVisibleNotice($"{WorkplaceCloudRoleDisplayName} is not answering right now: {health.Describe()}. "
+                        + "Computer Use needs it to read screenshots, so it would fail. Try again later, or choose another model that reads images.");
+                    FinishComputerUseRunUi();
+                    return;
+                }
+                // Up-time can look fine while the provider refuses every image (the screenshot);
+                // don't send the user's screen into a failure seen minutes ago.
+                if (_openRouterChatService.TryGetRecentImageFailure(GetEffectiveCouncilModelId(), out string imageFailure))
+                {
+                    AppendVisibleNotice($"{WorkplaceCloudRoleDisplayName} can't look at screenshots right now"
+                        + (imageFailure.Length > 0 ? $" ({imageFailure})" : string.Empty)
+                        + ". Computer Use needs that, so it would fail. Choose another model that reads images, or try again in a few minutes.");
+                    FinishComputerUseRunUi();
+                    return;
+                }
+            }
+
             Window? host = Window.GetWindow(this);
             if (host == null)
             {
@@ -290,7 +314,9 @@ namespace Malx_AI
             {
                 raw = await InferComputerUseResponseAsync(systemPrompt, userPayload, capture, token,
                     value => ComputerUseTaskContract.TryParse(value, request, out _, out _, out _, strictCitations: false),
-                    retryInvalidResponse: true, includeScreenshot: false).ConfigureAwait(true);
+                    // A request that points at the screen ("finish the assignment on my screen")
+                    // cannot be planned blind; owner logs show the planner refusing exactly that.
+                    retryInvalidResponse: true, includeScreenshot: ComputerUsePlanning.RefersToScreen(request)).ConfigureAwait(true);
             }
             catch (OperationCanceledException)
             {
@@ -407,6 +433,7 @@ namespace Malx_AI
 
         private void FinishComputerUseRunUi()
         {
+            ReportAgentActivity(null);
             _isProcessing = false;
             SendButton.IsEnabled = true;
             StopButton.IsEnabled = false;

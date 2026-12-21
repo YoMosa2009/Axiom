@@ -40,12 +40,14 @@ namespace Malx_AI.Tests
             private readonly Queue<Func<IReadOnlyList<AgentExchange>, CancellationToken, Task<AgentModelReply>>> _turns;
             public List<IReadOnlyList<AgentExchange>> SeenHistories { get; } = new();
             public bool Composing { get; set; }
+            public bool DeepInTurn { get; set; }
 
             public StepModel(params Func<IReadOnlyList<AgentExchange>, CancellationToken, Task<AgentModelReply>>[] turns)
                 => _turns = new(turns);
 
             public string? Unavailable => null;
             public bool IsComposingToolCall => Composing;
+            public bool IsDeepInTurn => DeepInTurn;
 
             public Task<AgentModelReply> NextAsync(string goal, IReadOnlyList<AgentExchange> history, CancellationToken token)
             {
@@ -107,6 +109,31 @@ namespace Malx_AI.Tests
             Assert.Single(result.Steps);
             Assert.Contains("also add a footer", model.SeenHistories[1].Last().Observation);
             Assert.Equal("Added the footer too.", result.FinalMessage);
+        }
+
+        [Fact]
+        public async Task ATurnThatHasBeenThinkingForAWhileIsNotThrownAwayByAMessage()
+        {
+            // Owner run, 2026-12-16: "any updates?" cancelled five minutes of thinking and the
+            // model started over. A long-running turn now finishes; the message is read next.
+            var inbox = new AgentUserMessageInbox();
+            StepModel? model = null;
+            model = new StepModel(
+                async (_, token) =>
+                {
+                    model!.DeepInTurn = true;
+                    inbox.Post("any updates?");
+                    await Task.Delay(100, token);
+                    return AgentModelReply.Tool(Call(AgentToolNames.WriteFile, ("path", "sim.html"), ("content", "<canvas></canvas>")));
+                },
+                (_, _) => Task.FromResult(AgentModelReply.Answer("Wrote the simulator.")));
+
+            AgentRunResult result = await new AgentSession(AgentScope.Folder(_folder), 6).RunAsync(
+                "make a wind tunnel", AgentApprovalMode.Auto, model, AlwaysApprove, _ => { }, CancellationToken.None, inbox: inbox);
+
+            Assert.True(File.Exists(Path.Combine(_folder, "sim.html")));
+            Assert.Single(result.Steps);
+            Assert.Contains("any updates?", model.SeenHistories[1].Last().Observation);
         }
 
         [Fact]

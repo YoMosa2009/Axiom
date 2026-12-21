@@ -56,7 +56,21 @@ namespace Malx_AI
         bool IsEstimated = false,
         // Input tokens the provider served from its prompt cache (OpenAI-style
         // prompt_tokens_details.cached_tokens, or DeepSeek's prompt_cache_hit_tokens).
-        int CachedPromptTokens = 0);
+        int CachedPromptTokens = 0,
+        // How a llama.cpp server spent the request (its "timings"), when it reports them.
+        ServerTimings? Timings = null);
+
+    /// <summary>
+    /// A llama.cpp server's own account of one request: prompt tokens it had to process, how
+    /// long that took, tokens reused from its cache, and generation. The only direct evidence of
+    /// where a slow self-hosted step went (owner run, 2026-12-20: steps after a screenshot took
+    /// 3.5 to 7.5 minutes while others took seconds).
+    /// </summary>
+    public sealed record ServerTimings(int PromptTokens, double PromptMs, int CachedTokens, int GeneratedTokens, double GeneratedMs)
+    {
+        public override string ToString()
+            => $"prompt:{PromptTokens}tok/{PromptMs / 1000:0.0}s cached:{CachedTokens} gen:{GeneratedTokens}tok/{GeneratedMs / 1000:0.0}s";
+    }
 
     public sealed record AxiomSubscriptionBalance(long AllowanceMicros, long SpentMicros, long ReservedMicros, long AvailableMicros);
 
@@ -66,7 +80,14 @@ namespace Malx_AI
 
     public sealed record AxiomSubscriptionStatus(string Service, bool Sandbox, decimal MonthlyUsd,
         AxiomSubscriptionBalance Balance, DateTimeOffset? RenewsAt,
-        AxiomSubscriptionUsage? Usage = null, string? ModelLabel = null, string? BillingStatus = null);
+        AxiomSubscriptionUsage? Usage = null, string? ModelLabel = null, string? BillingStatus = null,
+        AxiomSubscriptionTrial? Trial = null);
+
+    /// <summary>The gateway's one-time free credit for a verified account (off unless the gateway offers it).</summary>
+    public sealed record AxiomSubscriptionTrial(bool Offered, bool Eligible, bool Claimed, bool Active,
+        long AllowanceMicros, DateTimeOffset? EndsAt);
+
+    public sealed record AxiomTrialStartResult(bool Granted, HttpStatusCode? StatusCode, string? ErrorCode, string? ErrorMessage);
 
     public sealed record AxiomSubscriptionReadResult(AxiomSubscriptionStatus? Status, bool Unauthorized);
 
@@ -179,19 +200,25 @@ namespace Malx_AI
             new(
                 AliasId: Edios15ModelId,
                 AliasLabel: Edios15ModelLabel,
-                PrimaryApiModelId: "google/gemma-4-31b-it:free",
+                // 2026-12-20: Gemma 4 31B (free) kept returning 429 "rate-limited upstream".
+                // Gemma 4 26B A4B has its own limits, 100% uptime over the last day, and images.
+                PrimaryApiModelId: "google/gemma-4-26b-a4b-it:free",
                 AlternativeApiModelIds: [],
                 IsCodeSpecialized: false,
                 ApproximateContextWindowTokens: 262144,
-                DefaultMaxCompletionTokens: 8192),
+                DefaultMaxCompletionTokens: 8192,
+                KnownImageInput: true),
             new(
                 AliasId: Hepha25CoderModelId,
                 AliasLabel: Hepha25CoderModelLabel,
-                PrimaryApiModelId: "nvidia/nemotron-3-ultra-550b-a55b:free",
+                // 2026-12-20: Nemotron 3 Ultra (free) had 0% uptime on OpenRouter over the last day
+                // and took no images. Nemotron 3.5 Super VL codes, takes images, ~95% uptime.
+                PrimaryApiModelId: "nvidia/nemotron-3.5-super-vl:free",
                 AlternativeApiModelIds: [],
                 IsCodeSpecialized: true,
                 ApproximateContextWindowTokens: 1000000,
-                DefaultMaxCompletionTokens: 16384),
+                DefaultMaxCompletionTokens: 16384,
+                KnownImageInput: true),
             new(
                 AliasId: DeepSeekV4F1017ModelId,
                 AliasLabel: DeepSeekV4F1017ModelLabel,
@@ -348,6 +375,19 @@ namespace Malx_AI
         // streaming a long deliverable stays well under this; only a runaway/zombie stream hits it.
         // Agent turns that write a whole file in one tool call run long on free tiers.
         private static readonly TimeSpan StreamTotalDurationLimit = TimeSpan.FromMinutes(10);
+
+        /// <summary>
+        /// How long a stream may carry only keep-alives before it counts as stalled. With tools
+        /// attached the first real delta can take minutes on any provider: some return a tool call
+        /// whole rather than streaming its arguments, and free tiers queue. OpenRouter used to get
+        /// 45 seconds here even with tools, so an agent step writing a file was cut off, resent and
+        /// queued again, six times in a row, and the step never finished (owner run, 2026-12-17).
+        /// The agent's own turn watchdog still bounds how long a step may stay silent.
+        /// </summary>
+        internal static TimeSpan FirstContentTimeout(bool customTransport, bool hasTools)
+            => hasTools
+                ? CustomEndpointToolCallFirstContentTimeout
+                : customTransport ? CustomEndpointStreamFirstContentTimeout : StreamFirstContentTimeout;
         // Non-streamed body reads after ResponseHeadersRead have the same unbounded-read exposure.
         private static readonly TimeSpan NonStreamBodyReadTimeout = TimeSpan.FromSeconds(100);
 
@@ -771,13 +811,28 @@ namespace Malx_AI
             return new AxiomSubscriptionLinkResult(null, statusCode, null, null);
         }
 
+        /// <summary>
+        /// Claims the account's one-time free trial. The device key is a one-way hash (see
+        /// <see cref="AxiomTrialDevice"/>); the upstream inference key never leaves the gateway.
+        /// </summary>
+        public async Task<AxiomTrialStartResult> StartAxiomTrialAsync(string deviceKey)
+        {
+            var (statusCode, isSuccess, body) = await SendSubscriptionRequestAsync(
+                HttpMethod.Post, "/subscription/trial", JsonSerializer.Serialize(new { deviceKey }));
+            if (isSuccess)
+                return new AxiomTrialStartResult(true, statusCode, null, null);
+            var (errorCode, errorMessage) = TryParseGatewayError(body);
+            return new AxiomTrialStartResult(false, statusCode, errorCode, errorMessage);
+        }
+
         private async Task<string?> RequestSubscriptionAsync(HttpMethod method, string operation)
         {
             var (_, isSuccess, body) = await SendSubscriptionRequestAsync(method, operation);
             return isSuccess ? body : null;
         }
 
-        private async Task<(HttpStatusCode? StatusCode, bool IsSuccess, string? Body)> SendSubscriptionRequestAsync(HttpMethod method, string operation)
+        private async Task<(HttpStatusCode? StatusCode, bool IsSuccess, string? Body)> SendSubscriptionRequestAsync(
+            HttpMethod method, string operation, string? jsonBody = null)
         {
             string baseUrl;
             string bearerToken;
@@ -799,6 +854,8 @@ namespace Malx_AI
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
             using var request = new HttpRequestMessage(method, baseUrl.TrimEnd('/') + operation);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken);
+            if (jsonBody is not null)
+                request.Content = new StringContent(jsonBody, System.Text.Encoding.UTF8, "application/json");
             try
             {
                 using var response = await CustomEndpointHttp.SendAsync(request, timeout.Token);
@@ -850,6 +907,9 @@ namespace Malx_AI
 
             try
             {
+                // An explicit test asks the server everything again.
+                _customEndpointLastProbedUtc = DateTime.MinValue;
+                CustomEndpointMissingProbeUrls.Clear();
                 await RefreshCustomEndpointMetadataAsync(cancellationToken, force: true);
                 using var request = new HttpRequestMessage(HttpMethod.Post, CustomEndpointChatCompletionsUrl)
                 {
@@ -898,6 +958,11 @@ namespace Malx_AI
         // generation, so an endpoint that accepts the connection and then never answers would
         // otherwise stall startup for minutes.
         private static readonly TimeSpan CustomEndpointProbeTimeout = TimeSpan.FromSeconds(6);
+        private static readonly TimeSpan CustomEndpointMetadataFreshFor = TimeSpan.FromMinutes(10);
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> CustomEndpointMissingProbeUrls =
+            new(StringComparer.OrdinalIgnoreCase);
+        private string _customEndpointLastProbedIdentity = string.Empty;
+        private DateTime _customEndpointLastProbedUtc = DateTime.MinValue;
 
         private IReadOnlyList<CustomEndpointProbe> BuildCustomEndpointProbes()
         {
@@ -945,8 +1010,17 @@ namespace Malx_AI
             // would otherwise be re-probed across every endpoint on every single request.
             if (_customEndpointMetadataProbed && !force)
                 return;
+            // A forced refresh (each Computer Use or Hybrid switch) re-reads a server only after a
+            // few minutes: the owner's log had the same probes run 72 times in four days.
+            string identity = _customEndpointBaseUrl.TrimEnd('/') + "|" + _customEndpointModelId;
+            if (force && _customEndpointMetadataProbed
+                && string.Equals(_customEndpointLastProbedIdentity, identity, StringComparison.OrdinalIgnoreCase)
+                && DateTime.UtcNow - _customEndpointLastProbedUtc < CustomEndpointMetadataFreshFor)
+                return;
 
             _customEndpointMetadataProbed = true;
+            _customEndpointLastProbedIdentity = identity;
+            _customEndpointLastProbedUtc = DateTime.UtcNow;
             var attempts = new List<string>();
             int consecutiveTransportFailures = 0;
             bool catalogRead = false;
@@ -954,6 +1028,10 @@ namespace Malx_AI
             {
                 foreach (CustomEndpointProbe probe in BuildCustomEndpointProbes())
                 {
+                    // A path this server answered 404 or 405 belongs to another kind of server;
+                    // asking again later in the session cannot change that.
+                    if (CustomEndpointMissingProbeUrls.ContainsKey(probe.Method + " " + probe.Url))
+                        continue;
                     CustomEndpointMetadata metadata;
                     try
                     {
@@ -976,6 +1054,8 @@ namespace Malx_AI
                         if (response.StatusCode != HttpStatusCode.OK)
                         {
                             attempts.Add($"{probe.Url} -> {(int)response.StatusCode}");
+                            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
+                                CustomEndpointMissingProbeUrls[probe.Method + " " + probe.Url] = 0;
                             continue;
                         }
 
@@ -1516,9 +1596,10 @@ namespace Malx_AI
                     if (finalStatusCode == HttpStatusCode.TooManyRequests)
                         throw new OpenRouterRateLimitedException(displayModelLabel, ParseRetryAfterSeconds(null, responseBody));
 
+                    NoteImageRequestFailed(requestedModelProfile, messages, responseBody);
                     throw new InvalidOperationException(ContainsIgnoredProvidersMessage(responseBody)
                         ? $"OpenRouter cannot route {displayModelLabel} because your account is ignoring all available providers for this model. Open OpenRouter Settings > Privacy and remove provider ignores for this model, then try again."
-                        : $"OpenRouter provider for {displayModelLabel} is temporarily unavailable. Try again shortly or switch models.");
+                        : ProviderUnavailableMessage(displayModelLabel, responseBody, messages.Any(m => m.ImageDataUrls?.Count > 0)));
                 }
 
                 if (allowModelFallback && ShouldRetryWithFallback(finalStatusCode, effectiveModelId))
@@ -1552,6 +1633,7 @@ namespace Malx_AI
                     if (firstChoice.TryGetProperty("message", out JsonElement message))
                     {
                         SetDetectedModel(requestedModelProfile.AliasId, requestedModelProfile.AliasLabel);
+                        NoteImageRequestWorked(requestedModelProfile, messages);
                         return new OpenRouterChatResponse(
                             ExtractMessageContent(message),
                             ExtractReasoningContent(firstChoice, message),
@@ -1704,6 +1786,15 @@ namespace Malx_AI
 
                 string retryBody = await ReadBodyWithTimeoutAsync(response, cancellationToken);
 
+                // A server that does not accept tool_choice "required" gets the same request with "auto".
+                if (ToolCallRequired.Value && response.StatusCode == HttpStatusCode.BadRequest
+                    && retryBody.Contains("tool_choice", StringComparison.OrdinalIgnoreCase))
+                {
+                    ToolCallRequired.Value = false;
+                    await BackendLogService.LogEventAsync("ToolChoiceRequiredRejected", $"Model:{requestedModelProfile.AliasLabel}; retrying with auto");
+                    continue;
+                }
+
                 // Only do a short in-place retry for genuine server transients (502/503/504).
                 // 429 rate-limits are NOT retried in place — we fall straight through to fallback,
                 // which switches to a different working model instead of blocking on a throttled one.
@@ -1756,9 +1847,10 @@ namespace Malx_AI
                     if (response.StatusCode == HttpStatusCode.TooManyRequests)
                         throw new OpenRouterRateLimitedException(displayModelLabel, ParseRetryAfterSeconds(response, retryBody));
 
+                    NoteImageRequestFailed(requestedModelProfile, messages, retryBody);
                     throw new InvalidOperationException(ContainsIgnoredProvidersMessage(retryBody)
                         ? $"OpenRouter cannot route {displayModelLabel} because your account is ignoring all available providers for this model. Open OpenRouter Settings > Privacy and remove provider ignores for this model, then try again."
-                        : $"OpenRouter provider for {displayModelLabel} is temporarily unavailable. Try again shortly or switch models.");
+                        : ProviderUnavailableMessage(displayModelLabel, retryBody, messages.Any(m => m.ImageDataUrls?.Count > 0)));
                 }
 
                 string truncatedBody = Truncate(retryBody, 280);
@@ -1779,6 +1871,7 @@ namespace Malx_AI
             bool nonRetryableCustomStreamError = false;
             string firstStreamLineSample = string.Empty;
             OpenRouterTokenUsage? usage = null;
+            ServerTimings? serverTimings = null;
             bool cutOffByLimit = false;
 
             try
@@ -1800,9 +1893,7 @@ namespace Malx_AI
                 // A self-hosted server composing a long tool call (a whole file) sends only
                 // keep-alives until the call is complete, so with tools attached the first real
                 // delta can legitimately take minutes.
-                TimeSpan firstContentTimeout = usesCustomTransport
-                    ? (tools != null && tools.Count > 0 ? CustomEndpointToolCallFirstContentTimeout : CustomEndpointStreamFirstContentTimeout)
-                    : StreamFirstContentTimeout;
+                TimeSpan firstContentTimeout = FirstContentTimeout(usesCustomTransport, tools != null && tools.Count > 0);
 
                 while (true)
                 {
@@ -1896,6 +1987,7 @@ namespace Malx_AI
                     using JsonDocument chunkDocument = JsonDocument.Parse(payload);
                     JsonElement root = chunkDocument.RootElement;
                     usage = OpenRouterTokenUsageParser.TryParse(root) ?? usage;
+                    serverTimings = OpenRouterTokenUsageParser.TryParseTimings(root) ?? serverTimings;
 
                     // Provider failures that happen AFTER the 200/OK headers arrive as an SSE error
                     // payload with no "choices". Skipping it silently ended the turn with an empty
@@ -2002,7 +2094,9 @@ namespace Malx_AI
 
                     // One source per stream (StreamReasoningAccumulator): providers that send
                     // "reasoning" and "reasoning_details" in alternating chunks doubled every word.
-                    reasoningBuilder.Append(reasoningSources.Add(reasoningDelta, reasoningDetailsDelta, reasoningFromContent));
+                    string newReasoning = reasoningSources.Add(reasoningDelta, reasoningDetailsDelta, reasoningFromContent);
+                    reasoningBuilder.Append(newReasoning);
+                    ReasoningStream.Report(newReasoning);
 
                     AppendStreamingToolCalls(delta, toolCallAccumulators);
                     if (onToolCallProgress != null && toolCallAccumulators.Count > 0)
@@ -2012,6 +2106,7 @@ namespace Malx_AI
                         StreamingToolCallAccumulator current = toolCallAccumulators[toolCallAccumulators.Keys.Max()];
                         onToolCallProgress(current.Name.ToString(), current.Arguments.Length);
                     }
+
 
                     if (!anyDeltaReceived
                         && (textBuilder.Length > 0 || reasoningBuilder.Length > 0 || toolCallAccumulators.Count > 0))
@@ -2064,7 +2159,10 @@ namespace Malx_AI
                         await BackendLogService.LogEventAsync(
                             "OpenRouterStreamDegeneration",
                             $"Model:{requestedModelProfile.AliasLabel}\nKind:{failureKind}\nError:{Truncate(providerStreamError, 300)}\nFallback:disabled\nSameModelRetry:{sameModelStreamRetries}\nFirstLine:{firstStreamLineSample}");
-                        if (sameModelStreamRetries < 1)
+                        // Not for a self-hosted server: a stall there usually means the request is queued
+                        // behind other work, and a second copy only lengthens that queue (the first
+                        // keeps running after Axiom hangs up). The agent's own retry waits first.
+                        if (sameModelStreamRetries < 1 && !requestedModelProfile.IsCustomEndpoint)
                         {
                             return await SendMessageStreamInternalAsync(messages, systemPrompt, thinkingEnabled, requestedModelProfile.AliasId, tools, onToken, attemptedModelIds, cancellationToken, displayModelLabel, maxTokensOverride, stopSequences, allowModelFallback: false, sameModelStreamRetries: sameModelStreamRetries + 1, onToolCallProgress: onToolCallProgress, disableToolCalls: disableToolCalls);
                         }
@@ -2114,8 +2212,11 @@ namespace Malx_AI
                     ApplyPromptTokenCorrection(estimatedPromptTokens),
                     textBuilder.Length + reasoningBuilder.Length
                         + toolCallAccumulators.Values.Sum(call => call.Name.Length + call.Arguments.Length));
+                if (usage != null && serverTimings != null)
+                    usage = usage with { Timings = serverTimings };
                 RecordTokenUsage(usage, estimatedPromptTokens);
                 SetDetectedModel(requestedModelProfile.AliasId, requestedModelProfile.AliasLabel);
+                NoteImageRequestWorked(requestedModelProfile, messages);
                 return new OpenRouterChatResponse(
                     textBuilder.ToString(),
                     reasoningBuilder.ToString(),
@@ -2123,11 +2224,38 @@ namespace Malx_AI
                     usage,
                     cutOffByLimit);
             }
-            catch (Exception ex)
+            // A Stop press is not a failure: 9 of 10 "OpenRouterStreamFailed" errors in the owner's
+            // log were the user cancelling, which buried the one real network fault.
+            // A resend runs inside this same try, so one failure passed through it twice and was
+            // logged twice (every OpenRouterStreamFailed in the owner's log came in pairs).
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                await BackendLogService.LogErrorAsync("OpenRouterStreamFailed", ex);
+                if (!ex.Data.Contains(StreamFailureLoggedKey))
+                {
+                    ex.Data[StreamFailureLoggedKey] = true;
+                    await BackendLogService.LogErrorAsync("OpenRouterStreamFailed", ex);
+                }
                 throw;
             }
+        }
+
+        private const string StreamFailureLoggedKey = "axiom.stream-failure-logged";
+
+        private static readonly AsyncLocal<bool> ToolCallRequired = new();
+
+        /// <summary>
+        /// Requests sent inside the returned scope (on this async flow) ask for a tool call
+        /// ("tool_choice": "required"), so a model that only planned must act next.
+        /// </summary>
+        internal static IDisposable RequireToolCall()
+        {
+            ToolCallRequired.Value = true;
+            return new ToolCallRequiredScope();
+        }
+
+        private sealed class ToolCallRequiredScope : IDisposable
+        {
+            public void Dispose() => ToolCallRequired.Value = false;
         }
 
         private async Task TryDetectPreferredModelAsync(CancellationToken cancellationToken)
@@ -2336,14 +2464,20 @@ namespace Malx_AI
             {
                 // A server that lists reasoning_effort controls thinking, so say "off" plainly
                 // instead of leaving it to the server's own default for the loaded model.
-                payload["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false };
+                // Templates differ in which switch they read: Qwen-style ones read enable_thinking,
+                // gpt-oss-style ones read reasoning_effort (and cannot turn thinking off, only down).
+                // A model kept thinking at length with only the first sent (owner runs, 2026-12-17),
+                // so both go; a template ignores a variable it does not use.
+                payload["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false, ["reasoning_effort"] = "low" };
+                if (_customEndpointSupportsReasoningEffort)
+                    payload["reasoning_effort"] = "low";
             }
 
             if (tools != null && tools.Count > 0 && SupportsParameter(modelId, "tools"))
             {
                 payload["tools"] = BuildTools(tools);
                 if (SupportsParameter(modelId, "tool_choice"))
-                    payload["tool_choice"] = disableToolCalls ? "none" : "auto";
+                    payload["tool_choice"] = disableToolCalls ? "none" : ToolCallRequired.Value ? "required" : "auto";
             }
 
             string targetUrl = isManagedEndpoint
@@ -3087,6 +3221,65 @@ namespace Malx_AI
         public bool HasImageInputCatalog =>
             _imageInputModelIds.Count > 0 || CustomEndpointResolvedSupportsImageInput || HasValidManagedEndpoint;
 
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime At, OpenRouterModelHealth Health)> ModelHealthCache =
+            new(StringComparer.OrdinalIgnoreCase);
+        private static readonly TimeSpan ModelHealthFreshFor = TimeSpan.FromMinutes(3);
+
+        /// <summary>
+        /// Whether an OpenRouter model is answering right now, from OpenRouter's public endpoint
+        /// list (no key, no quota). Unknown for Hybrid Local, the subscription, and on any failure;
+        /// remembered for a few minutes.
+        /// </summary>
+        private static readonly ImageInputFailureMemory ImageInputFailures = new();
+
+        /// <summary>True when this model's provider refused a request with images in the last few minutes.</summary>
+        public bool TryGetRecentImageFailure(string modelId, out string reason)
+        {
+            reason = string.Empty;
+            OpenRouterModelProfile? profile = FindModelProfile((modelId ?? string.Empty).Trim());
+            return profile != null && ImageInputFailures.TryGetRecentFailure(profile.AliasId, DateTime.UtcNow, out reason);
+        }
+
+        private static void NoteImageRequestFailed(OpenRouterModelProfile profile, IReadOnlyList<OpenRouterMessage> messages, string? body)
+        {
+            if (messages.Any(m => m.ImageDataUrls?.Count > 0))
+                ImageInputFailures.RecordFailure(profile.AliasId, ProviderErrorReason(body), DateTime.UtcNow);
+        }
+
+        private static void NoteImageRequestWorked(OpenRouterModelProfile profile, IReadOnlyList<OpenRouterMessage> messages)
+        {
+            if (messages.Any(m => m.ImageDataUrls?.Count > 0))
+                ImageInputFailures.RecordSuccess(profile.AliasId);
+        }
+
+        public async Task<OpenRouterModelHealth> GetModelHealthAsync(string modelId, CancellationToken cancellationToken = default)
+        {
+            OpenRouterModelProfile? profile = FindModelProfile((modelId ?? string.Empty).Trim());
+            if (profile == null || profile.IsCustomEndpoint || profile.IsManagedEndpoint || string.IsNullOrWhiteSpace(profile.PrimaryApiModelId))
+                return OpenRouterModelHealth.Unknown;
+            string apiId = profile.PrimaryApiModelId;
+            if (ModelHealthCache.TryGetValue(apiId, out var cached) && DateTime.UtcNow - cached.At < ModelHealthFreshFor)
+                return cached.Health;
+            try
+            {
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                limit.CancelAfter(TimeSpan.FromSeconds(6));
+                using var request = new HttpRequestMessage(HttpMethod.Get, ModelsUrl + "/" + apiId + "/endpoints");
+                using HttpResponseMessage response = await Http.SendAsync(request, limit.Token).ConfigureAwait(false);
+                if (response.StatusCode != HttpStatusCode.OK)
+                    return OpenRouterModelHealth.Unknown;
+                OpenRouterModelHealth health = OpenRouterModelHealth.Parse(await response.Content.ReadAsStringAsync(limit.Token).ConfigureAwait(false));
+                ModelHealthCache[apiId] = (DateTime.UtcNow, health);
+                if (health.IsDown || health.IsDegraded)
+                    await BackendLogService.LogEventAsync("OpenRouterModelHealth", $"Model:{profile.AliasLabel}; {(health.IsDown ? "down" : "degraded")}; {health.Describe()}").ConfigureAwait(false);
+                return health;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException)
+            {
+                return OpenRouterModelHealth.Unknown;
+            }
+        }
+
         public bool SupportsImageInput(string modelId)
         {
             string normalized = (modelId ?? string.Empty).Trim();
@@ -3212,6 +3405,73 @@ namespace Malx_AI
                     continue;
 
                 yield return candidate;
+            }
+        }
+
+        /// <summary>
+        /// The error shown when a model's provider fails, with the provider's own reason when it
+        /// gave one. Owner, 2026-12-20: Computer Use on Hepha failed with only "temporarily
+        /// unavailable" while plain chat worked; the provider was saying "content safety screening
+        /// is temporarily unavailable", which it runs on images only.
+        /// </summary>
+        internal static string ProviderUnavailableMessage(string modelLabel, string? responseBody, bool requestHadImages)
+        {
+            string reason = ProviderErrorReason(responseBody);
+            var text = new StringBuilder($"OpenRouter provider for {modelLabel} is temporarily unavailable");
+            if (reason.Length > 0)
+                text.Append(" (").Append(reason).Append(')');
+            text.Append('.');
+            if (requestHadImages)
+                text.Append(" The request carried an image; the provider can fail on images while plain text still works.");
+            text.Append(" Try again shortly or switch models.");
+            return text.ToString();
+        }
+
+        /// <summary>"Nvidia: content safety screening is temporarily unavailable", from OpenRouter's error.metadata.</summary>
+        internal static string ProviderErrorReason(string? responseBody)
+        {
+            if (string.IsNullOrWhiteSpace(responseBody))
+                return string.Empty;
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(responseBody);
+                if (!document.RootElement.TryGetProperty("error", out JsonElement error)
+                    || error.ValueKind != JsonValueKind.Object
+                    || !error.TryGetProperty("metadata", out JsonElement metadata)
+                    || metadata.ValueKind != JsonValueKind.Object)
+                    return string.Empty;
+                string provider = metadata.TryGetProperty("provider_name", out JsonElement name) && name.ValueKind == JsonValueKind.String
+                    ? name.GetString() ?? string.Empty
+                    : string.Empty;
+                string raw = metadata.TryGetProperty("raw", out JsonElement rawElement) && rawElement.ValueKind == JsonValueKind.String
+                    ? rawElement.GetString() ?? string.Empty
+                    : string.Empty;
+                // The provider's own body is often JSON again: {"error":{"message":"..."}}.
+                try
+                {
+                    using JsonDocument inner = JsonDocument.Parse(raw);
+                    if (inner.RootElement.ValueKind == JsonValueKind.Object
+                        && inner.RootElement.TryGetProperty("error", out JsonElement innerError))
+                    {
+                        if (innerError.ValueKind == JsonValueKind.String)
+                            raw = innerError.GetString() ?? raw;
+                        else if (innerError.ValueKind == JsonValueKind.Object
+                            && innerError.TryGetProperty("message", out JsonElement innerMessage)
+                            && innerMessage.ValueKind == JsonValueKind.String)
+                            raw = innerMessage.GetString() ?? raw;
+                    }
+                }
+                catch (JsonException) { }
+                raw = Regex.Replace(raw, @"\s+", " ").Trim();
+                if (raw.Length > 160)
+                    raw = raw[..160].TrimEnd() + "...";
+                if (raw.Length == 0)
+                    return string.Empty;
+                return provider.Length > 0 ? provider + ": " + raw : raw;
+            }
+            catch (JsonException)
+            {
+                return string.Empty;
             }
         }
 
@@ -3474,9 +3734,12 @@ namespace Malx_AI
                     IsCustomEndpoint: true);
             }
 
+            // A name of a profile first: Hepha 2.5 Coder and Workplace's default share an API model
+            // (Nemotron 3.5 Super VL), so a lookup by API id must not shadow either profile's name.
             return AllKnownModelProfiles.FirstOrDefault(profile =>
-                string.Equals(profile.AliasId, normalized, StringComparison.OrdinalIgnoreCase)
-                || profile.AllApiModelIds.Any(apiModelId => string.Equals(apiModelId, normalized, StringComparison.OrdinalIgnoreCase)));
+                    string.Equals(profile.AliasId, normalized, StringComparison.OrdinalIgnoreCase))
+                ?? AllKnownModelProfiles.FirstOrDefault(profile =>
+                    profile.AllApiModelIds.Any(apiModelId => string.Equals(apiModelId, normalized, StringComparison.OrdinalIgnoreCase)));
         }
 
         private static IEnumerable<OpenRouterModelProfile> AllKnownModelProfiles => SupportedModelProfiles.Concat(WorkplaceOnlyModelProfiles);

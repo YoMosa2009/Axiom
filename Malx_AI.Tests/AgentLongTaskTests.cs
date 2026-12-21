@@ -100,16 +100,45 @@ namespace Malx_AI.Tests
         }
 
         [Fact]
-        public void TheTrackerStaysOutOfGit()
+        public void TheTrackerIsKeptInTheProfileNotInTheUsersFolder()
         {
-            Directory.CreateDirectory(Path.Combine(_folder, ".git", "info"));
-            string path = Path.Combine(_folder, "AXIOM_TASK_TRACKER.md");
+            // Owner, 2026-12-17: a session working on a drive left AXIOM_TASK_TRACKER.md and its .bak
+            // loose in the root of F:\.
+            string profile = Path.Combine(_folder, "profile");
+            string path = WorkplaceTaskTrackerFileService.ResolveTrackerPath(@"F:\", "default", profile);
 
-            WorkplaceTaskTrackerFileService.InitializeOrUpdateTracker(path, "t", "g");
-            WorkplaceTaskTrackerFileService.InitializeOrUpdateTracker(path, "t", "g");
+            Assert.StartsWith(Path.Combine(profile, "WorkplaceTrackers"), path, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(path, WorkplaceTaskTrackerFileService.ResolveTrackerPath(@"F:\", "default", profile));
+            Assert.NotEqual(path, WorkplaceTaskTrackerFileService.ResolveTrackerPath(@"F:\Other", "default", profile));
+        }
 
-            Assert.Equal(["AXIOM_TASK_TRACKER.md*"],
-                File.ReadAllLines(Path.Combine(_folder, ".git", "info", "exclude")));
+        [Fact]
+        public void ATrackerAnEarlierVersionLeftInTheFolderIsMovedIntoTheProfile()
+        {
+            string legacy = Path.Combine(_folder, "AXIOM_TASK_TRACKER.md");
+            File.WriteAllText(legacy, "# Task Tracker: old\n- [x] Wrote index.html\n");
+            File.WriteAllText(legacy + ".bak", "# Task Tracker: older\n");
+            File.WriteAllText(Path.Combine(_folder, "notes.md.bak"), "not ours");
+            string path = WorkplaceTaskTrackerFileService.ResolveTrackerPath(_folder, "default", Path.Combine(_folder, "profile"));
+
+            WorkplaceTaskTrackerFileService.AdoptLegacyTracker(_folder, path);
+
+            Assert.False(File.Exists(legacy));
+            Assert.False(File.Exists(legacy + ".bak"));
+            Assert.Contains("Wrote index.html", File.ReadAllText(path));
+            Assert.True(File.Exists(Path.Combine(_folder, "notes.md.bak")));
+        }
+
+        [Fact]
+        public void AFileThatOnlySharesTheTrackersNameIsLeftAlone()
+        {
+            string users = Path.Combine(_folder, "AXIOM_TASK_TRACKER.md");
+            File.WriteAllText(users, "my own notes");
+            string path = WorkplaceTaskTrackerFileService.ResolveTrackerPath(_folder, "default", Path.Combine(_folder, "profile"));
+
+            WorkplaceTaskTrackerFileService.AdoptLegacyTracker(_folder, path);
+
+            Assert.Equal("my own notes", File.ReadAllText(users));
         }
 
         [Fact]

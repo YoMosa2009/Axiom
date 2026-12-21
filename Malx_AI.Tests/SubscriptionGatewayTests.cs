@@ -19,7 +19,7 @@ public sealed class SubscriptionGatewayTests : IDisposable
     [Fact]
     public async Task DesktopCloudClientStreamsReplyAndShowsCustomEndpointExhaustion()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         await using var gateway = LocalGateway.Create(TestToken, _database, port: 0, TestAllowance);
         await gateway.StartAsync(timeout.Token);
         using var http = AuthenticatedClient(gateway.Urls.Single());
@@ -55,7 +55,7 @@ public sealed class SubscriptionGatewayTests : IDisposable
     [Fact]
     public async Task ConcurrentRequestCannotSpendAnotherRequestsReservation()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var upstreamStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var finishUpstream = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var gateway = LocalGateway.Create(TestToken, _database, port: 0, TestAllowance, async token =>
@@ -106,7 +106,7 @@ public sealed class SubscriptionGatewayTests : IDisposable
     [Fact]
     public async Task StripeTestPaidInvoiceGrantsAllowanceOnceAndRejectsUntrustedEvents()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var stripe = new StripeTestWebhook("cus_fixture", "price_fixture", "whsec_test_fixture");
         using var stripeApi = new HttpClient(new StripeCheckoutFixture());
         var checkout = new StripeTestCheckout("sk_test_fixture", stripeApi);

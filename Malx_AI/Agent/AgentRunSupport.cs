@@ -210,6 +210,109 @@ namespace Malx_AI.Agent
             public bool TooLargeToCopy { get; init; }
             public DateTime? SealedWriteTimeUtc { get; set; }
             public long? SealedLength { get; set; }
+            public string? SealedHash { get; set; }
+        }
+
+        private const string ManifestName = "journal.json";
+        private const long MaxHashBytes = 64L * 1024 * 1024;
+
+        private sealed record ManifestEntry(string Path, bool ExistedBefore, string? CopyPath, bool TooLargeToCopy,
+            DateTime? SealedWriteTimeUtc, long? SealedLength, string? SealedHash);
+
+        private sealed record Manifest(List<ManifestEntry> Entries, List<string> CreatedFolders, bool IsUndone, bool Sealed);
+
+        /// <summary>True once <see cref="Seal"/> ran: the run is over and its record is on disk.</summary>
+        public bool IsSealed { get; private set; }
+
+        /// <summary>
+        /// A sealed journal read back from disk, so checkpoints survive a restart. Null when the
+        /// folder or its record is gone (backups are pruned after two weeks) or unreadable.
+        /// </summary>
+        public static AgentRunJournal? Load(string root)
+        {
+            try
+            {
+                string path = System.IO.Path.Combine(root, ManifestName);
+                if (!File.Exists(path))
+                    return null;
+                Manifest? manifest = System.Text.Json.JsonSerializer.Deserialize<Manifest>(File.ReadAllText(path));
+                if (manifest == null)
+                    return null;
+                var journal = new AgentRunJournal(root) { IsUndone = manifest.IsUndone, IsSealed = manifest.Sealed };
+                foreach (ManifestEntry e in manifest.Entries ?? [])
+                {
+                    if (journal._entries.TryAdd(e.Path, new Entry
+                        {
+                            Path = e.Path, ExistedBefore = e.ExistedBefore, CopyPath = e.CopyPath, TooLargeToCopy = e.TooLargeToCopy,
+                            SealedWriteTimeUtc = e.SealedWriteTimeUtc, SealedLength = e.SealedLength, SealedHash = e.SealedHash
+                        }))
+                        journal._order.Add(e.Path);
+                }
+                journal._createdFolders.AddRange(manifest.CreatedFolders ?? []);
+                return journal;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>Writes the record and flushes it to disk, so a crash cannot leave a half-written one.</summary>
+        private void SaveManifest()
+        {
+            try
+            {
+                Manifest manifest;
+                lock (_gate)
+                {
+                    manifest = new Manifest(
+                        _order.Select(p => _entries[p]).Select(e => new ManifestEntry(e.Path, e.ExistedBefore, e.CopyPath, e.TooLargeToCopy,
+                            e.SealedWriteTimeUtc, e.SealedLength, e.SealedHash)).ToList(),
+                        _createdFolders.ToList(), IsUndone, IsSealed);
+                }
+                Directory.CreateDirectory(Root);
+                string target = System.IO.Path.Combine(Root, ManifestName);
+                string temp = target + ".tmp";
+                using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    System.Text.Json.JsonSerializer.Serialize(stream, manifest);
+                    stream.Flush(flushToDisk: true);
+                }
+                File.Move(temp, target, overwrite: true);
+            }
+            catch
+            {
+                // Without the record the run can still be undone this session, just not after a restart.
+            }
+        }
+
+        internal static string? HashFile(string path)
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                if (!info.Exists || info.Length > MaxHashBytes)
+                    return null;
+                using var stream = File.OpenRead(path);
+                return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>Copies with a flush to disk: a power cut after a checkpoint must not leave a zero-filled copy.</summary>
+        private static void CopyDurably(string source, string target)
+        {
+            using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                input.CopyTo(output);
+                output.Flush(flushToDisk: true);
+            }
+            try { File.SetLastWriteTimeUtc(target, File.GetLastWriteTimeUtc(source)); }
+            catch { /* the timestamp is a hint; the hash decides */ }
         }
 
         public AgentRunJournal(string root)
@@ -220,6 +323,17 @@ namespace Malx_AI.Agent
         public string Root { get; }
 
         public bool IsUndone { get; private set; }
+
+        /// <summary>
+        /// True when the two runs wrote any of the same files. An earlier run whose files a later
+        /// run also changed cannot be undone on its own: putting them back would throw away the
+        /// later run's work too.
+        /// </summary>
+        public static bool TouchedSameFiles(AgentRunJournal earlier, AgentRunJournal later)
+        {
+            var laterFiles = new HashSet<string>(later.ChangedFiles, StringComparer.OrdinalIgnoreCase);
+            return earlier.ChangedFiles.Any(laterFiles.Contains);
+        }
 
         /// <summary>Files this run changed or created, in the order it first touched them.</summary>
         public IReadOnlyList<string> ChangedFiles
@@ -288,7 +402,7 @@ namespace Malx_AI.Agent
                 {
                     string copy = System.IO.Path.Combine(Root, "before", AgentFileBackup.RelativeLocationFor(full));
                     Directory.CreateDirectory(System.IO.Path.GetDirectoryName(copy)!);
-                    File.Copy(full, copy, overwrite: true);
+                    CopyDurably(full, copy);
                     entry = new Entry { Path = full, ExistedBefore = true, CopyPath = copy };
                 }
             }
@@ -320,6 +434,7 @@ namespace Malx_AI.Agent
                         var info = new FileInfo(entry.Path);
                         entry.SealedWriteTimeUtc = info.Exists ? info.LastWriteTimeUtc : null;
                         entry.SealedLength = info.Exists ? info.Length : null;
+                        entry.SealedHash = info.Exists ? HashFile(entry.Path) : null;
                     }
                     catch
                     {
@@ -327,7 +442,9 @@ namespace Malx_AI.Agent
                         entry.SealedLength = null;
                     }
                 }
+                IsSealed = true;
             }
+            SaveManifest();
         }
 
         /// <summary>Puts every file back the way it was before the run. Runs once.</summary>
@@ -366,7 +483,7 @@ namespace Malx_AI.Agent
 
                         MoveAside(entry.Path);
                         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(entry.Path)!);
-                        File.Copy(entry.CopyPath, entry.Path, overwrite: true);
+                        CopyDurably(entry.CopyPath, entry.Path);
                         restored.Add(entry.Path);
                     }
                     else if (File.Exists(entry.Path))
@@ -382,6 +499,7 @@ namespace Malx_AI.Agent
             }
 
             RemoveCreatedFoldersIfEmpty();
+            SaveManifest();
             return new AgentUndoResult(restored, removed, skipped, System.IO.Path.Combine(Root, "undone"));
         }
 
@@ -436,9 +554,13 @@ namespace Malx_AI.Agent
             var info = new FileInfo(entry.Path);
             if (entry.SealedWriteTimeUtc == null)
                 return info.Exists;
-            return !info.Exists
-                || info.LastWriteTimeUtc != entry.SealedWriteTimeUtc
-                || info.Length != entry.SealedLength;
+            if (!info.Exists || info.Length != entry.SealedLength)
+                return true;
+            if (info.LastWriteTimeUtc == entry.SealedWriteTimeUtc)
+                return false;
+            // A later run that was undone first puts the same bytes back with a new timestamp;
+            // the content decides (rewinding several runs undoes them newest first).
+            return entry.SealedHash == null || !string.Equals(HashFile(entry.Path), entry.SealedHash, StringComparison.Ordinal);
         }
 
         /// <summary>Moves the run's version of a file into <c>undone\</c> instead of deleting it.</summary>

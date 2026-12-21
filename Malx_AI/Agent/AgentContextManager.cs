@@ -200,7 +200,8 @@ namespace Malx_AI.Agent
                 {
                     string observation = exchange.Observation ?? string.Empty;
                     string status = observation.StartsWith("ERROR", StringComparison.Ordinal) ? "FAILED"
-                        : IsBlockedOutcome(observation) ? "BLOCKED" : "ok";
+                        : IsBlockedOutcome(observation) ? "BLOCKED"
+                        : observation.StartsWith("Partial:", StringComparison.Ordinal) ? "PARTIAL" : "ok";
                     text = detailed
                         ? $"- [{status}] {exchange.Call.DescribeForModel(1200)}\n{AgentOutputClip.HeadTail(observation, Math.Min(2000, budgetChars / 5))}"
                         : $"- [{status}] {exchange.Call.DescribeForModel(300)}" + (status == "ok" ? string.Empty : " -> " + Cut(FirstUsefulLine(observation), 160));

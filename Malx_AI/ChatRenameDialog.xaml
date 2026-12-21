@@ -23,7 +23,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <TextBlock Text="Rename chat" FontSize="22" FontFamily="Georgia"/>
+                    <TextBlock Text="Rename chat" FontSize="18" FontFamily="{DynamicResource AppUiFont}" FontWeight="SemiBold"/>
                     <TextBlock Grid.Row="1" Text="Use a short name that will be easy to search later." TextWrapping="Wrap" Margin="0,5,0,12" FontSize="11" Foreground="{DynamicResource DarkSecondaryBrush}"/>
                     <TextBox x:Name="ChatNameBox" Grid.Row="2" Height="34" MaxLength="80" Padding="9,6"
                              Background="{DynamicResource NotebookBackgroundBrush}" Foreground="{DynamicResource NotebookTextBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1"

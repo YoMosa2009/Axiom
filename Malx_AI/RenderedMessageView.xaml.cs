@@ -70,7 +70,14 @@ namespace Malx_AI
         {
             // Bubbles are HTML documents with the palette baked in, so a theme change has to
             // rebuild them; the render cache keys off the html itself and misses automatically.
-            AppTheme.Changed += OnAppThemeChanged;
+            // Subscribe on every Loaded, not once: a chat row is unloaded and loaded again when
+            // the list recycles it or the view switches tabs, and a one-time subscription was
+            // dropped by the first Unloaded, so those bubbles kept the old theme's background.
+            Loaded += (_, _) =>
+            {
+                AppTheme.Changed -= OnAppThemeChanged;
+                AppTheme.Changed += OnAppThemeChanged;
+            };
             Unloaded += (_, _) => AppTheme.Changed -= OnAppThemeChanged;
             InitializeComponent();
             ResetRenderSurface();

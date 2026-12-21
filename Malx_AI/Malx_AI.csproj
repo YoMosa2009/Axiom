@@ -17,7 +17,7 @@
     <WebView2EnableCsWinRTProjection>false</WebView2EnableCsWinRTProjection>
     <!-- Source of truth for the GitHub release update check: bump this for every release
          so it matches the release tag (e.g. tag v1.4.0 -> Version 1.4.0). -->
-    <Version>1.17.0</Version>
+    <Version>1.18.0</Version>
     <ApplicationIcon>Assets\AxiomLogo.ico</ApplicationIcon>
     <!-- Task Manager and file properties show this name. -->
     <AssemblyTitle>Axiom Harness</AssemblyTitle>
@@ -39,11 +39,19 @@
     <PackageReference Include="LLamaSharp" Version="0.26.0" />
     <PackageReference Include="LLamaSharp.Backend.Cuda12" Version="0.26.0" />
     <PackageReference Include="Markdig" Version="0.37.0" />
+    <PackageReference Include="NAudio.WinMM" Version="3.3.0" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260508005" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3179.45" />
     <PackageReference Include="Python.Included" Version="3.13.1" />
     <PackageReference Include="System.Data.SqlClient" Version="4.8.6" />
+    <PackageReference Include="System.Speech" Version="10.0.16" />
+    <PackageReference Include="Whisper.net" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+    <!-- Graphics-card speech (Intel, AMD, NVIDIA through Vulkan) and a fallback for CPUs without AVX.
+         Whisper.net tries Vulkan first and falls back to the CPU runtimes when no GPU driver loads. -->
+    <PackageReference Include="Whisper.net.Runtime.Vulkan" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime.NoAvx" Version="1.9.1" />
     <PackageReference Include="System.Data.SQLite" Version="1.0.118.0" />
     <PackageReference Include="UglyToad.PdfPig" Version="1.7.0-custom-5" />
     <PackageReference Include="System.Drawing.Common" Version="10.0.0" />
@@ -106,6 +114,50 @@
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
   </ItemGroup>
+
+  <!-- three.js (MIT, Assets\vendor\three\LICENSE) for 3D artifacts in the offline Project Canvas:
+       WebView2OfflinePolicy answers CDN three.js URLs from these files. -->
+  <ItemGroup>
+    <None Remove="Assets\vendor\**" />
+    <Content Include="Assets\vendor\**">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+
+  <!-- Voice typing's speech models (Whisper base and small, MIT) ship inside every build and package, so
+       new and existing installs have them without a download. Base runs the live preview on any PC; small
+       finishes each sentence where the PC is fast enough (LocalSpeechEngine measures it). Each is fetched
+       once per machine at build time from a pinned commit, checked against its SHA-256, and kept in
+       obj\speech-model (not in git: 60 MB and 190 MB). -->
+  <PropertyGroup>
+    <SpeechModelBaseUrl>https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/</SpeechModelBaseUrl>
+    <SpeechModelCache>$(MSBuildProjectDirectory)\obj\speech-model\</SpeechModelCache>
+  </PropertyGroup>
+  <ItemGroup>
+    <SpeechModel Include="ggml-base-q5_1.bin" Sha256="422F1AE452ADE6F30A004D7E5C6A43195E4433BC370BF23FAC9CC591F01A8898" />
+    <SpeechModel Include="ggml-small-q5_1.bin" Sha256="AE85E4A935D7A567BD102FE55AFC16BB595BDB618E11B2FC7591BC08120411BB" />
+  </ItemGroup>
+  <Target Name="IncludeSpeechModel" BeforeTargets="AssignTargetPaths" Outputs="%(SpeechModel.Identity)">
+    <PropertyGroup>
+      <_SpeechModelFile>%(SpeechModel.Identity)</_SpeechModelFile>
+      <_SpeechModelSha256>%(SpeechModel.Sha256)</_SpeechModelSha256>
+    </PropertyGroup>
+    <DownloadFile SourceUrl="$(SpeechModelBaseUrl)$(_SpeechModelFile)" DestinationFolder="$(SpeechModelCache)" DestinationFileName="$(_SpeechModelFile)" Retries="3" RetryDelayMilliseconds="3000"
+                  Condition="!Exists('$(SpeechModelCache)$(_SpeechModelFile)')" />
+    <GetFileHash Files="$(SpeechModelCache)$(_SpeechModelFile)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_SpeechModelHash" />
+    </GetFileHash>
+    <Delete Files="$(SpeechModelCache)$(_SpeechModelFile)" Condition="'$(_SpeechModelHash)' != '$(_SpeechModelSha256)'" />
+    <Error Condition="'$(_SpeechModelHash)' != '$(_SpeechModelSha256)'"
+           Text="The speech model $(_SpeechModelFile) did not match its SHA-256 ($(_SpeechModelHash)); it was deleted. Build again to retry." />
+    <ItemGroup>
+      <Content Include="$(SpeechModelCache)$(_SpeechModelFile)" Link="Assets\SpeechModels\$(_SpeechModelFile)">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </Content>
+    </ItemGroup>
+  </Target>
 
   <!-- Never ship developer/user runtime data with published packages. -->
   <PropertyGroup>

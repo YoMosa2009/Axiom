@@ -14,6 +14,8 @@ namespace Malx_AI
             SidebarNavigationHeader.Margin = new Thickness(0);
             TitleBarNavigationHost.Content = SidebarNavigationHeader;
             WorkplaceTitleBarHost.Content = WorkplaceViewControl.DetachHeaderForTitleBar();
+            // The title bar names what is open: the chat, or Persona memory while that view shows.
+            PersonaMemoryView.IsVisibleChanged += (_, _) => RefreshTitleBarChatTitle();
         }
     }
 }

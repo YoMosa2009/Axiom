@@ -4,7 +4,7 @@
 
 **A native Windows AI workspace: run models on your own PC, on your own server, or in the cloud.**
 
-![Release](https://img.shields.io/badge/release-V1.17.0-brightgreen)
+![Release](https://img.shields.io/badge/release-V1.18.0-brightgreen)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-blue)
 ![.NET](https://img.shields.io/badge/.NET-10%20WPF-purple)
 ![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial-lightgrey)
@@ -85,8 +85,8 @@ a new chat, Ctrl+K searches chats, and Ctrl+/ lists every shortcut.
 
 | Profile | Model | Use |
 |---|---|---|
-| **Edios 1.5** | Google Gemma 4 31B (free) | General chat, documents, tools |
-| **Hepha 2.5 Coder** | NVIDIA Nemotron 3 Ultra (free) | Coding |
+| **Edios 1.5** | Google Gemma 4 26B A4B (free) | General chat, documents, tools, images |
+| **Hepha 2.5 Coder** | NVIDIA Nemotron 3.5 Super VL (free) | Coding, images |
 | **DeepSeek V4F 1017** | DeepSeek V4.1 Flash 1017 (your OpenRouter key) | Long context, vision |
 | **DeepSeek 4.1F-1017** | DeepSeek V4.1 Flash 1017 (Axiom Cloud subscription) | Everything, no key needed |
 | **Nemotron 3.5 Super VL** | NVIDIA Nemotron 3.5 Super VL (free) | Workplace's default cloud model |

@@ -251,11 +251,14 @@ namespace Malx_AI.Agent
                 string command = call.Arg("command");
                 if (!scope.EntireComputer && !string.IsNullOrWhiteSpace(scope.RootPath))
                 {
-                    if (ReferencesPathOutsideScope(command, scope.RootPath, out string? offendingPath))
+                    // Files the user attached or named may be read by a command, never changed by one.
+                    if (ReferencesPathOutsideScope(command, scope.RootPath, out string? offendingPath, scope.AllowsRead))
                     {
                         return new AgentPermissionDecision(
                             AgentPermission.Deny,
-                            $"Blocked by strict project scope: command references '{offendingPath}', which is outside '{scope.RootPath}'.");
+                            offendingPath != null && scope.AllowsRead(offendingPath)
+                                ? $"'{offendingPath}' was given to you to read, not change. Read it with read_file, and write results inside '{scope.RootPath}'."
+                                : $"Blocked by strict project scope: command references '{offendingPath}', which is outside '{scope.RootPath}'.");
                     }
                 }
 
@@ -371,7 +374,8 @@ namespace Malx_AI.Agent
         /// Checks whether a shell command references a filesystem path outside <paramref name="scopeRoot"/>.
         /// Read-only invocation of standard system/Program Files binaries is allowed unless paired with write/delete commands.
         /// </summary>
-        public static bool ReferencesPathOutsideScope(string command, string scopeRoot, out string? offendingPath)
+        /// <param name="readableOutside">Paths outside the scope the command may still read (files the user attached).</param>
+        public static bool ReferencesPathOutsideScope(string command, string scopeRoot, out string? offendingPath, Func<string, bool>? readableOutside = null)
         {
             offendingPath = null;
             if (string.IsNullOrWhiteSpace(command) || string.IsNullOrWhiteSpace(scopeRoot))
@@ -424,6 +428,9 @@ namespace Malx_AI.Agent
                 bool isSystemToolPath = AllowedSystemExecutablePrefixes.Any(p => lowered.StartsWith(p, StringComparison.Ordinal));
                 bool commandLooksLikeDestructive = Regex.IsMatch(command, @"\b(Remove-Item|del|rm|rd|rmdir|Write|Set-Content|Add-Content|Out-File|Copy-Item|Move-Item)\b", RegexOptions.IgnoreCase);
                 if (isSystemToolPath && !commandLooksLikeDestructive)
+                    continue;
+                // A file the user attached may be read by a command, never changed by one.
+                if (readableOutside != null && !commandLooksLikeDestructive && !AgentChurn.CommandWrites(command) && readableOutside(full))
                     continue;
 
                 offendingPath = rawPath;

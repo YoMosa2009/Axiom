@@ -28,6 +28,8 @@ namespace Malx_AI
         private string _thinkingHeaderText = "Thinking";
         private bool _isThinkingExpanded;
         private bool _isThinkingInProgress;
+        private DateTime? _thinkingStartedUtc;
+        private TimeSpan? _thinkingElapsed;
         private bool _isStreaming;
         private bool _preferPlainTextRendering;
         private bool _isCodeBlockCollapsed;
@@ -84,10 +86,16 @@ namespace Malx_AI
                 {
                     _isStreaming = value;
                     if (!value)
+                    {
                         _liveStatus = string.Empty;
+                        // A reply that ends while still "thinking" (reasoning only) settles here.
+                        if (_isThinkingInProgress)
+                            RecordThinkingElapsed();
+                    }
                     OnPropertyChanged();
                     OnPropertyChanged(nameof(ShouldShowGenerationStatus));
                     OnPropertyChanged(nameof(GenerationStatusText));
+                    NotifyThinkingTraceChanged();
                 }
             }
         }
@@ -109,7 +117,26 @@ namespace Malx_AI
         }
 
         public DateTime Timestamp { get; set; }
-        public string ModelLabel { get; set; } = "";
+
+        // Notifies: the label is set again when the reply finishes, to name the model that
+        // actually answered (a stand-in when the chosen one was busy).
+        private string _modelLabel = "";
+        public string ModelLabel
+        {
+            get => _modelLabel;
+            set
+            {
+                if (InvokeOnUiThreadIfRequired(() => ModelLabel = value))
+                    return;
+
+                string normalized = value ?? string.Empty;
+                if (_modelLabel != normalized)
+                {
+                    _modelLabel = normalized;
+                    OnPropertyChanged();
+                }
+            }
+        }
 
         /// <summary>
         /// Set when this reply's deliverable was rendered into Project Canvas: the conversational
@@ -169,6 +196,7 @@ namespace Malx_AI
                     OnPropertyChanged(nameof(HasThinkingContent));
                     OnPropertyChanged(nameof(ShouldShowThinkingHeader));
                     OnPropertyChanged(nameof(SupportsRichThinkingRendering));
+                    NotifyThinkingTraceChanged();
                 }
             }
         }
@@ -200,11 +228,51 @@ namespace Malx_AI
                 if (_isThinkingInProgress != value)
                 {
                     _isThinkingInProgress = value;
+                    if (value)
+                        _thinkingStartedUtc ??= DateTime.UtcNow;
+                    else
+                        RecordThinkingElapsed();
                     OnPropertyChanged();
                     OnPropertyChanged(nameof(ShouldShowThinkingHeader));
                     OnPropertyChanged(nameof(GenerationStatusText));
+                    NotifyThinkingTraceChanged();
                 }
             }
+        }
+
+        /// <summary>
+        /// How long this reply spent thinking (from the first "thinking" state to the first
+        /// visible answer, or the end of the reply). In memory only; null for restored history.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public TimeSpan? ThinkingElapsed => _thinkingElapsed;
+
+        /// <summary>The reasoning trace shimmers its active label while this is true.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool IsThinkingTraceWorking => _isThinkingInProgress && _isStreaming;
+
+        /// <summary>The reasoning trace shows while the reply is thinking, and afterwards when it has reasoning.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool ShouldShowThinkingTrace => HasThinkingContent || IsThinkingTraceWorking;
+
+        /// <summary>The trace's settled header, e.g. "Thought for 4 seconds".</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string ThinkingTraceSettledLabel => Malx_AI.Controls.ThinkingTraceModel.SettledReasoningLabel(
+            _thinkingElapsed,
+            string.IsNullOrWhiteSpace(_thinkingHeaderText) ? null : _thinkingHeaderText);
+
+        private void RecordThinkingElapsed()
+        {
+            if (_thinkingStartedUtc is DateTime started)
+                _thinkingElapsed = DateTime.UtcNow - started;
+        }
+
+        private void NotifyThinkingTraceChanged()
+        {
+            OnPropertyChanged(nameof(IsThinkingTraceWorking));
+            OnPropertyChanged(nameof(ShouldShowThinkingTrace));
+            OnPropertyChanged(nameof(ThinkingTraceSettledLabel));
+            OnPropertyChanged(nameof(ThinkingHeaderText));
         }
 
         public bool IsSearchMatch
@@ -252,7 +320,15 @@ namespace Malx_AI
 
         public string ThinkingHeaderText
         {
-            get => string.IsNullOrWhiteSpace(_thinkingHeaderText) ? "Thinking" : _thinkingHeaderText;
+            // Once this reply's thinking time is known, a placeholder header ("Thinking",
+            // "View reasoning") reads back as "Thought for N seconds", so the saved history keeps
+            // the real time without any change to the saved shape.
+            get => _thinkingElapsed is TimeSpan elapsed
+                   && !_isThinkingInProgress
+                   && HasThinkingContent
+                   && Malx_AI.Controls.ThinkingTraceModel.IsGenericReasoningHeader(_thinkingHeaderText)
+                ? Malx_AI.Controls.ThinkingTraceModel.FormatThoughtFor(elapsed)
+                : string.IsNullOrWhiteSpace(_thinkingHeaderText) ? "Thinking" : _thinkingHeaderText;
             set
             {
                 if (InvokeOnUiThreadIfRequired(() => ThinkingHeaderText = value))
@@ -263,6 +339,7 @@ namespace Malx_AI
                 {
                     _thinkingHeaderText = normalized;
                     OnPropertyChanged();
+                    OnPropertyChanged(nameof(ThinkingTraceSettledLabel));
                 }
             }
         }

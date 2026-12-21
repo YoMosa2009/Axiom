@@ -127,7 +127,7 @@ body {
     color: #EDE8E3;
     background: #171615;
     font-family: 'Anthropic Sans Text', 'Geist', 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
-    font-size: 14.5px;
+    font-size: 15.5px;
     font-weight: 400;
     line-height: 1.62;
     overflow-wrap: anywhere;
@@ -184,7 +184,7 @@ pre {
     padding: 12px 14px;
     margin: 4px 0 12px 0;
     font-family: 'Cascadia Code', 'Cascadia Mono', Consolas, monospace;
-    font-size: 12.5px;
+    font-size: 13.5px;
     line-height: 1.55;
     overflow-x: auto;
 }
@@ -392,7 +392,10 @@ window.__malxFinalizeRender = finalizeRender;
 </body>
 </html>";
 
-            return template
+            // Recolour the stylesheet before the message goes in, so a hex code the user or
+            // model wrote in the text is never changed. This call had gone missing, which left
+            // every reply bubble in the default palette under the other themes.
+            return ApplyThemePalette(template)
                 .Replace("__KATEX_BASE_URL__", KatexResourceBaseUrl)
                 .Replace("__KATEX_INLINE_CSS__", KatexInlineCss.Value)
                 .Replace("__APP_FONT_CSS__", AppFontCss.Value)

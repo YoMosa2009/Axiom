@@ -5,6 +5,7 @@ using System.Text.Json;
 using AxiomSubscriptionGateway;
 using Malx_AI.Agent;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Xunit;
 
@@ -18,7 +19,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     [Fact]
     public async Task PaidSandboxInvoiceUnlocksRealTransportAndAccountsStreamOnce()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var stripe = new StripeTestWebhook("cus_fixture", "price_fixture", null, "bpc_fixture");
         using var stripeHttp = new HttpClient(new StripeInvoicesFixture());
         var upstream = new InferenceFixture(HttpStatusCode.OK, """
@@ -96,7 +97,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     [Fact]
     public async Task DetailedSubscriptionLinkSurfacesStructuredGatewayErrorWithoutBreakingSimpleOverload()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         await using var gateway = LocalGateway.Create(LocalToken, _database, port: 0);
         gateway.MapPost("/v1/subscription/checkout", () =>
             Microsoft.AspNetCore.Http.Results.Json(
@@ -123,7 +124,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     [InlineData(200, 409, true)]
     public async Task RejectionReleasesHoldAndAmbiguousOutcomePreservesIt(int upstreamStatus, int gatewayStatus, bool preserveHold)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var upstream = new InferenceFixture((HttpStatusCode)upstreamStatus, """{"id":"gen-fixture"}""", "application/json");
         using var openRouter = new HttpClient(upstream);
         await using var gateway = LocalGateway.Create(LocalToken, _database, port: 0,
@@ -145,7 +146,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     [Fact]
     public async Task UpstreamCapabilityRejectionReleasesHoldAndFailsFastWithProviderMessage()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var upstream = new InferenceFixture(
             HttpStatusCode.BadRequest,
             """{"error":{"message":"Provider returned error","code":400,"metadata":{"raw":"{\"error\":{\"message\":\"multimodal preprocessing error: unsupported format\"}}"}}}""",
@@ -183,7 +184,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     [Fact]
     public async Task RevokedManagedSessionSurfacesSignInRequiredWithoutRetryingAgent()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         await using var gateway = LocalGateway.Create(LocalToken, _database, port: 0);
         await gateway.StartAsync(timeout.Token);
         var desktop = new OpenRouterChatService();
@@ -280,7 +281,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     [Fact]
     public async Task ManagedEndpointStaysIndependentFromHybridCustomEndpointAndReadsSubscriptionUsage()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var desktop = new OpenRouterChatService();
         desktop.SetCustomEndpoint("http://127.0.0.1:8080/v1", "custom-token", OpenRouterChatService.CustomEndpointModelId);
         desktop.SetManagedEndpoint("https://staging.example.com/v1", "managed-token");
@@ -319,7 +320,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     [Fact]
     public async Task DynamicReservationUnlocksTailBalanceAndSizesImagesSafely()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var upstream = new InferenceFixture(HttpStatusCode.OK, """
             {"id":"gen-small-bal","choices":[{"message":{"content":"Done"}}],"usage":{"cost":0.00012,"prompt_tokens":40,"completion_tokens":12}}
             """, "application/json");
@@ -376,7 +377,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     [Fact]
     public async Task ManagedDesktopRequestsHonorReasoningOptInAndKeepToolsSchemaWhenDisablingToolCalls()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var upstream = new InferenceFixture(HttpStatusCode.OK, """
             data: {"id":"gen-cache-test","choices":[{"delta":{"content":"Synthesized"},"index":0}]}
 
@@ -481,6 +482,337 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     {
         public DateTimeOffset Now { get; set; } = now;
         public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private static string ReasoningOnlyStream(int chunks, int chunkChars)
+    {
+        var sb = new System.Text.StringBuilder();
+        string piece = "Let me plan the simulator layout and the drag tables carefully. ";
+        for (int i = 0; i < chunks; i++)
+        {
+            string text = string.Concat(Enumerable.Repeat(piece, chunkChars / piece.Length + 1))[..chunkChars];
+            sb.Append("data: ").Append(JsonSerializer.Serialize(new { id = "gen-think", choices = new[] { new { delta = new { reasoning = text }, index = 0 } } })).Append("\n\n");
+        }
+        sb.Append("data: {\"id\":\"gen-think\",\"choices\":[],\"usage\":{\"cost\":0.00005,\"prompt_tokens\":100,\"completion_tokens\":900}}\n\n");
+        sb.Append("data: [DONE]\n\n");
+        return sb.ToString();
+    }
+
+    private async Task<(AgentModelReply Reply, int Calls)> RunAgentTurnAgainst(string stream, AgentTurnLimits limits)
+    {
+        var (reply, calls, _) = await RunAgentTurnsAgainst(stream, limits, turns: 1);
+        return (reply, calls);
+    }
+
+    /// <summary>Runs several turns on one agent against the same canned stream; returns the last reply and each request's payload.</summary>
+    private async Task<(AgentModelReply Reply, int Calls, List<string> Payloads)> RunAgentTurnsAgainst(string stream, AgentTurnLimits limits, int turns)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
+        var upstream = new InferenceFixture(HttpStatusCode.OK, stream, "text/event-stream");
+        using var openRouter = new HttpClient(upstream);
+        await using var gateway = LocalGateway.Create(LocalToken, _database, port: 0,
+            inference: new OpenRouterInference("openrouter-fixture", openRouter));
+        await gateway.StartAsync(timeout.Token);
+        var desktop = new OpenRouterChatService();
+        desktop.SetManagedEndpoint(new Uri(new Uri(gateway.Urls.Single()), "v1").AbsoluteUri, LocalToken);
+        var agent = new CloudAgentModel(desktop, OpenRouterChatService.AxiomManagedModelId, "Agent.", thinkingEnabled: true)
+        {
+            Delay = (_, _) => Task.CompletedTask,
+            Limits = limits,
+        };
+        var payloads = new List<string>();
+        AgentModelReply reply = null!;
+        for (int i = 0; i < turns; i++)
+        {
+            reply = await agent.NextAsync("Build a wind tunnel simulator", Array.Empty<AgentExchange>(), timeout.Token);
+            payloads.Add(upstream.Payload ?? string.Empty);
+        }
+        return (reply, upstream.Calls, payloads);
+    }
+
+    [Fact]
+    public async Task AReplyThatIsOnlyLongThinkingIsHandedBackAsAPlanInsteadOfRetriedFromScratch()
+    {
+        // Owner run, 2026-12-17: the output limit ran out mid-thought, the turn came back empty and
+        // was retried from scratch, repeating 7.5 minutes of planning.
+        var (reply, calls) = await RunAgentTurnAgainst(ReasoningOnlyStream(6, 600),
+            new AgentTurnLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)));
+
+        Assert.Equal(1, calls);
+        Assert.Null(reply.Call);
+        Assert.Contains("did not call a tool", reply.ProtocolError);
+        Assert.Contains("Where your thinking ended", reply.ProtocolError);
+    }
+
+    [Fact]
+    public async Task ATurnThatThinksPastItsBudgetIsStoppedAndToldToAct()
+    {
+        var (reply, _) = await RunAgentTurnAgainst(ReasoningOnlyStream(40, 500),
+            new AgentTurnLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)) { ThinkingChars = 3_000 });
+
+        Assert.Null(reply.Call);
+        Assert.Contains("did not call a tool", reply.ProtocolError);
+        Assert.True(reply.ProtocolError!.Length < CloudAgentModel.OverthinkPlanChars + 1_000);
+    }
+
+    [Fact]
+    public async Task AfterAStepThatOnlyPlannedTheNextRequestGoesWithThinkingOff()
+    {
+        // Owner run, 2026-12-17: told "do not plan again" with thinking still on, the model planned
+        // the same app from scratch twice more. The follow-up turn must leave it nothing to do but act.
+        var (_, _, payloads) = await RunAgentTurnsAgainst(ReasoningOnlyStream(6, 600),
+            new AgentTurnLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)), turns: 2);
+
+        using var first = JsonDocument.Parse(payloads[0]);
+        using var second = JsonDocument.Parse(payloads[1]);
+        Assert.True(first.RootElement.GetProperty("reasoning").TryGetProperty("enabled", out var on) ? on.GetBoolean() : true);
+        Assert.False(second.RootElement.TryGetProperty("reasoning", out var off) && off.TryGetProperty("enabled", out var flag) && flag.GetBoolean());
+        Assert.NotEqual(first.RootElement.GetProperty("reasoning").GetRawText(),
+            second.RootElement.TryGetProperty("reasoning", out var r2) ? r2.GetRawText() : "none");
+    }
+
+    [Fact]
+    public void WithToolsAttachedEveryProviderGetsMinutesBeforeTheFirstRealDelta()
+    {
+        // Owner run, 2026-12-17: OpenRouter steps writing a file were cut off at 45 s of keep-alives
+        // and resent six times in a row; the custom endpoint already had the longer allowance.
+        Assert.Equal(OpenRouterChatService.FirstContentTimeout(customTransport: true, hasTools: true),
+            OpenRouterChatService.FirstContentTimeout(customTransport: false, hasTools: true));
+        Assert.True(OpenRouterChatService.FirstContentTimeout(customTransport: false, hasTools: true) >= TimeSpan.FromMinutes(4));
+        Assert.True(OpenRouterChatService.FirstContentTimeout(customTransport: false, hasTools: false) <= TimeSpan.FromMinutes(1));
+    }
+
+    private static string WriteFileStream(string path, int lines)
+    {
+        string content = string.Concat(Enumerable.Range(1, lines).Select(i => $"const line{i} = {i}; // a line of the simulator\n"));
+        string args = JsonSerializer.Serialize(new Dictionary<string, string> { ["path"] = path, ["content"] = content });
+        var sb = new System.Text.StringBuilder();
+        // The first piece is large enough to hold 20+ whole lines, so a write stopped at once still has some to keep.
+        for (int i = 0, size = 4_000; i < args.Length; i += size, size = 400)
+        {
+            string piece = args.Substring(i, Math.Min(size, args.Length - i));
+            object call = i == 0
+                ? new { index = 0, id = "call_w", type = "function", function = new { name = "write_file", arguments = piece } }
+                : new { index = 0, function = new { arguments = piece } };
+            sb.Append("data: ").Append(JsonSerializer.Serialize(new { id = "gen-w", choices = new[] { new { delta = new { tool_calls = new[] { call } }, index = 0 } } })).Append("\n\n");
+        }
+        sb.Append("data: {\"id\":\"gen-w\",\"choices\":[],\"usage\":{\"cost\":0.00005,\"prompt_tokens\":100,\"completion_tokens\":900}}\n\n");
+        sb.Append("data: [DONE]\n\n");
+        return sb.ToString();
+    }
+
+    /// <summary>Drops the last argument chunk, as a server does when max_tokens runs out mid-call.</summary>
+    private static string WithoutLastArgumentChunk(string stream)
+    {
+        int last = stream.LastIndexOf("data: {\"id\":\"gen-w\",\"choices\":[{", StringComparison.Ordinal);
+        int next = stream.IndexOf("\n\n", last, StringComparison.Ordinal) + 2;
+        return stream[..last] + stream[next..];
+    }
+
+    [Fact]
+    public async Task AFastModelWritingALargeFileIsNeverCut()
+    {
+        // Owner, 2026-12-17: a large, fast self-hosted model must not be held to a slow model's limits.
+        string path = Path.Combine(Path.GetTempPath(), $"axiom-full-{Guid.NewGuid():N}", "simulator.js");
+        var (reply, _) = await RunAgentTurnAgainst(WriteFileStream(path, 2_000),
+            AgentTurnLimits.For(EffortLevel.Medium, selfHosted: true));
+
+        Assert.Equal("write_file", reply.Call!.Tool);
+        Assert.Equal(2_000, reply.Call.Arguments["content"].Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
+        Assert.Null(reply.ObservationNote);
+    }
+
+    [Fact]
+    public async Task AWriteCutOffByTheOutputLimitKeepsItsCompleteLines()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"axiom-limit-{Guid.NewGuid():N}", "simulator.js");
+        var (reply, _) = await RunAgentTurnAgainst(WithoutLastArgumentChunk(WriteFileStream(path, 300)),
+            new AgentTurnLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)));
+        Assert.Equal(path, reply.Call!.Arguments["path"]);
+        Assert.All(reply.Call.Arguments["content"].TrimEnd('\n').Split('\n'), line => Assert.EndsWith("// a line of the simulator", line));
+
+        Assert.Equal("write_file", reply.Call!.Tool);
+        Assert.StartsWith("Partial:", reply.ObservationNote);
+    }
+
+    [Fact]
+    public async Task ACutOffWriteIsNotSalvagedOverAnExistingFile()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"axiom-partial-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        string path = Path.Combine(dir, "app.js");
+        File.WriteAllText(path, "the user's working file");
+        try
+        {
+            var (reply, _) = await RunAgentTurnAgainst(WithoutLastArgumentChunk(WriteFileStream(path, 300)),
+                new AgentTurnLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)));
+
+            Assert.Null(reply.Call);
+            Assert.Contains("cut off", reply.ProtocolError);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AfterOneOverthinkTheRestOfTheRunHasATightThinkingBudgetEvenWithThinkingAlreadyOff()
+    {
+        // Owner runs, 2026-12-17: at Medium thinking is already off on every request and the model
+        // reasoned at length anyway, so "switch thinking off" alone changed nothing.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
+        var upstream = new InferenceFixture(HttpStatusCode.OK, ReasoningOnlyStream(6, 600), "text/event-stream");
+        using var openRouter = new HttpClient(upstream);
+        await using var gateway = LocalGateway.Create(LocalToken, _database, port: 0,
+            inference: new OpenRouterInference("openrouter-fixture", openRouter));
+        await gateway.StartAsync(timeout.Token);
+        var desktop = new OpenRouterChatService();
+        desktop.SetManagedEndpoint(new Uri(new Uri(gateway.Urls.Single()), "v1").AbsoluteUri, LocalToken);
+        var agent = new CloudAgentModel(desktop, OpenRouterChatService.AxiomManagedModelId, "Agent.", thinkingEnabled: false)
+        {
+            Delay = (_, _) => Task.CompletedTask,
+            Limits = AgentTurnLimits.For(EffortLevel.Medium, selfHosted: true),
+        };
+        Assert.Equal(AgentTurnLimits.For(EffortLevel.Medium, true).ThinkingChars, agent.ThinkingBudgetChars());
+
+        AgentModelReply reply = await agent.NextAsync("Build a wind tunnel simulator", Array.Empty<AgentExchange>(), timeout.Token);
+
+        Assert.Contains("did not call a tool", reply.ProtocolError);
+        Assert.Equal(CloudAgentModel.TightThinkingChars, agent.ThinkingBudgetChars());
+    }
+
+    [Fact]
+    public void TheHandedBackThinkingIsWhereItEndedNotWhereItBegan()
+    {
+        // Owner run, 2026-12-17: handed the opening of its own plan ("which approach?"), the model
+        // weighed the same options again on every step and never wrote a file.
+        string thought = "Options: potential flow, or a grid solver? " + new string('.', 6_000) + " Decided: single index.html, potential flow, write it now.";
+        string guidance = CloudAgentModel.OverthinkGuidance(thought);
+
+        Assert.Contains("Decided: single index.html, potential flow, write it now.", guidance);
+        Assert.DoesNotContain("Options: potential flow, or a grid solver?", guidance);
+        Assert.True(guidance.Length < CloudAgentModel.OverthinkPlanChars + 1_000);
+    }
+
+    [Fact]
+    public async Task ASelfHostedTurnIsNeverCutOffForThinkingAndAsksForLowThinkingEveryWayItCan()
+    {
+        // Owner run, 2026-12-17, 4:43 PM: cutting off a self-hosted turn left the server generating the
+        // abandoned request, the next one queued behind it, and every later step slowed to a crawl.
+        // A stand-in llama.cpp server: a template with a thinking switch, and a model that thinks anyway.
+        var bodies = new List<string>();
+        string stream = ReasoningOnlyStream(40, 500);
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        await using var app = builder.Build();
+        app.MapGet("/props", () => Results.Content(
+            "{\"default_generation_settings\":{\"n_ctx\":131072},\"chat_template\":\"{% if enable_thinking %}<think>{% endif %}\"}",
+            "application/json"));
+        app.MapGet("/v1/models", () => Results.Content("{\"data\":[{\"id\":\"inkling-test\"}]}", "application/json"));
+        app.MapPost("/v1/chat/completions", async (HttpContext context) =>
+        {
+            using var reader = new StreamReader(context.Request.Body);
+            string body = await reader.ReadToEndAsync();
+            lock (bodies) bodies.Add(body);
+            context.Response.ContentType = "text/event-stream";
+            await context.Response.WriteAsync(stream);
+        });
+        await app.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
+        var desktop = new OpenRouterChatService();
+        desktop.SetCustomEndpoint(new Uri(new Uri(app.Urls.Single()), "v1").AbsoluteUri, "local-key", "inkling-test");
+        await desktop.RefreshCustomEndpointMetadataAsync(timeout.Token, force: true);
+        var agent = new CloudAgentModel(desktop, "inkling-test", "Agent.", thinkingEnabled: false)
+        {
+            Delay = (_, _) => Task.CompletedTask,
+            Limits = new AgentTurnLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)) { ThinkingChars = 3_000 },
+        };
+        Assert.True(desktop.IsCustomEndpointModel("inkling-test"));
+
+        AgentModelReply reply = await agent.NextAsync("Build a wind tunnel simulator", Array.Empty<AgentExchange>(), timeout.Token);
+
+        // The whole 20,000-character think was read (the server ended it, not Axiom), once, and
+        // its ending came back to the model.
+        Assert.Single(bodies);
+        Assert.Contains("Where your thinking ended", reply.ProtocolError);
+        Assert.Contains("Let me plan the simulator", reply.ProtocolError);
+        using var sent = JsonDocument.Parse(bodies[0]);
+        var kwargs = sent.RootElement.GetProperty("chat_template_kwargs");
+        Assert.False(kwargs.GetProperty("enable_thinking").GetBoolean());
+        Assert.Equal("low", kwargs.GetProperty("reasoning_effort").GetString());
+    }
+
+    [Fact]
+    public async Task ScreenshotsDoNotRewriteTheEarlierConversationUntilTheyPileUp()
+    {
+        // Owner run, 2026-12-20: each new screenshot dropped the oldest picture, which rewrote the
+        // middle of the conversation; the self-hosted server then re-read everything after it and
+        // those steps took about 7.5 minutes. Up to MaxKeptImages pictures, a request is the last
+        // one plus the new step, so a server's cache of what it already read stays valid.
+        var bodies = new List<string>();
+        int call = 0;
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        await using var app = builder.Build();
+        app.MapPost("/v1/chat/completions", async (HttpContext context) =>
+        {
+            using var reader = new StreamReader(context.Request.Body);
+            string body = await reader.ReadToEndAsync();
+            int n;
+            lock (bodies) { bodies.Add(body); n = ++call; }
+            context.Response.ContentType = "text/event-stream";
+            object toolCall = new { index = 0, id = "call_" + n, type = "function", function = new { name = "take_screenshot", arguments = "{\"window\":\"page\"}" } };
+            await context.Response.WriteAsync("data: " + JsonSerializer.Serialize(new { id = "g" + n, choices = new[] { new { delta = new { tool_calls = new[] { toolCall } }, index = 0 } } }) + "\n\n"
+                + "data: {\"id\":\"g\",\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5},\"timings\":{\"prompt_n\":7,\"prompt_ms\":1500.5,\"cache_n\":3,\"predicted_n\":5,\"predicted_ms\":80}}\n\n"
+                + "data: [DONE]\n\n");
+        });
+        await app.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
+        var desktop = new OpenRouterChatService();
+        desktop.SetCustomEndpoint(new Uri(new Uri(app.Urls.Single()), "v1").AbsoluteUri, "local-key", "vision-test", contextWindowTokens: 262_144, supportsImageInput: true);
+        var agent = new CloudAgentModel(desktop, "vision-test", "Agent.", thinkingEnabled: false) { Delay = (_, _) => Task.CompletedTask };
+
+        var history = new List<AgentExchange>();
+        for (int step = 0; step < 7; step++)
+        {
+            AgentModelReply reply = await agent.NextAsync("Build a page and check it", history, timeout.Token);
+            Assert.NotNull(reply.Call);
+            history.Add(new AgentExchange(reply.Call!, "captured", step < 5 ? $"data:image/png;base64,QUJD{step}" : null));
+        }
+
+        static List<string> Messages(string body)
+        {
+            using var doc = JsonDocument.Parse(body);
+            return doc.RootElement.GetProperty("messages").EnumerateArray().Select(m => m.GetRawText()).ToList();
+        }
+        static int Images(string body) => System.Text.RegularExpressions.Regex.Matches(body, "QUJD").Count;
+        bool StartsWithPrevious(int request)
+        {
+            List<string> before = Messages(bodies[request - 1]), after = Messages(bodies[request]);
+            return after.Count > before.Count && before.SequenceEqual(after.Take(before.Count));
+        }
+
+        Assert.Equal(7, bodies.Count);
+        // Pictures 1 to 4 arrive in requests 1 to 4: nothing earlier changes.
+        for (int request = 1; request <= 4; request++)
+            Assert.True(StartsWithPrevious(request), $"request {request} rewrote the earlier conversation");
+        Assert.Equal(4, Images(bodies[4]));
+        // The fifth leaves the newest earlier picture and itself; the dropped ones leave their notes.
+        Assert.False(StartsWithPrevious(5));
+        Assert.Equal(2, Images(bodies[5]));
+        Assert.Equal(5, System.Text.RegularExpressions.Regex.Matches(bodies[5], "Visual observation attached").Count);
+        // And the conversation is stable again from there.
+        Assert.True(StartsWithPrevious(6));
+        Assert.Equal(new ServerTimings(7, 1500.5, 3, 5, 80), desktop.LastTokenUsage?.Timings);
+    }
+
+    [Fact]
+    public void ThinkingBudgetsGrowWithEffortAndUltraIsUnlimited()
+    {
+        Assert.True(AgentTurnLimits.For(EffortLevel.Light, true).ThinkingChars < AgentTurnLimits.For(EffortLevel.Medium, true).ThinkingChars);
+        Assert.True(AgentTurnLimits.For(EffortLevel.Medium, true).ThinkingChars < AgentTurnLimits.For(EffortLevel.High, true).ThinkingChars);
+        Assert.Equal(0, AgentTurnLimits.For(EffortLevel.Ultra, true).ThinkingChars);
     }
 
     private sealed class InferenceFixture(HttpStatusCode status, string body, string mediaType) : HttpMessageHandler
