@@ -49,7 +49,7 @@ namespace Malx_AI
         /// <summary>Attaches the captured summary and latest-run Undo to the completed response.</summary>
         private async Task OfferAgentUndoAsync(AgentRunJournal journal, WorkplaceChatMessage message)
         {
-            string? root = _agentScopeEntireComputer ? null : _agentScopeFolder;
+            string? root = _agentScopeEntireComputer ? null : UsingDefaultAgentDrive ? DefaultAgentDrive : _agentScopeFolder;
             IReadOnlyList<WorkplaceFileChange> changes = await Task.Run(() => journal.CaptureFileChanges(root));
             message.FileChanges = WorkplaceFileChange.Merge(message.FileChanges.Concat(changes));
             IReadOnlyList<string> files = journal.ChangedFiles;

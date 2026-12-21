@@ -1575,7 +1575,7 @@ namespace Malx_AI
 
                     throw new InvalidOperationException(ContainsIgnoredProvidersMessage(responseBody)
                         ? $"OpenRouter cannot route {displayModelLabel} because your account is ignoring all available providers for this model. Open OpenRouter Settings > Privacy and remove provider ignores for this model, then try again."
-                        : $"OpenRouter provider for {displayModelLabel} is temporarily unavailable. Try again shortly or switch models.");
+                        : ProviderUnavailableMessage(displayModelLabel, responseBody, messages.Any(m => m.ImageDataUrls?.Count > 0)));
                 }
 
                 if (allowModelFallback && ShouldRetryWithFallback(finalStatusCode, effectiveModelId))
@@ -1815,7 +1815,7 @@ namespace Malx_AI
 
                     throw new InvalidOperationException(ContainsIgnoredProvidersMessage(retryBody)
                         ? $"OpenRouter cannot route {displayModelLabel} because your account is ignoring all available providers for this model. Open OpenRouter Settings > Privacy and remove provider ignores for this model, then try again."
-                        : $"OpenRouter provider for {displayModelLabel} is temporarily unavailable. Try again shortly or switch models.");
+                        : ProviderUnavailableMessage(displayModelLabel, retryBody, messages.Any(m => m.ImageDataUrls?.Count > 0)));
                 }
 
                 string truncatedBody = Truncate(retryBody, 280);
@@ -3285,6 +3285,73 @@ namespace Malx_AI
                     continue;
 
                 yield return candidate;
+            }
+        }
+
+        /// <summary>
+        /// The error shown when a model's provider fails, with the provider's own reason when it
+        /// gave one. Owner, 2026-12-20: Computer Use on Hepha failed with only "temporarily
+        /// unavailable" while plain chat worked; the provider was saying "content safety screening
+        /// is temporarily unavailable", which it runs on images only.
+        /// </summary>
+        internal static string ProviderUnavailableMessage(string modelLabel, string? responseBody, bool requestHadImages)
+        {
+            string reason = ProviderErrorReason(responseBody);
+            var text = new StringBuilder($"OpenRouter provider for {modelLabel} is temporarily unavailable");
+            if (reason.Length > 0)
+                text.Append(" (").Append(reason).Append(')');
+            text.Append('.');
+            if (requestHadImages)
+                text.Append(" The request carried an image; the provider can fail on images while plain text still works.");
+            text.Append(" Try again shortly or switch models.");
+            return text.ToString();
+        }
+
+        /// <summary>"Nvidia: content safety screening is temporarily unavailable", from OpenRouter's error.metadata.</summary>
+        internal static string ProviderErrorReason(string? responseBody)
+        {
+            if (string.IsNullOrWhiteSpace(responseBody))
+                return string.Empty;
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(responseBody);
+                if (!document.RootElement.TryGetProperty("error", out JsonElement error)
+                    || error.ValueKind != JsonValueKind.Object
+                    || !error.TryGetProperty("metadata", out JsonElement metadata)
+                    || metadata.ValueKind != JsonValueKind.Object)
+                    return string.Empty;
+                string provider = metadata.TryGetProperty("provider_name", out JsonElement name) && name.ValueKind == JsonValueKind.String
+                    ? name.GetString() ?? string.Empty
+                    : string.Empty;
+                string raw = metadata.TryGetProperty("raw", out JsonElement rawElement) && rawElement.ValueKind == JsonValueKind.String
+                    ? rawElement.GetString() ?? string.Empty
+                    : string.Empty;
+                // The provider's own body is often JSON again: {"error":{"message":"..."}}.
+                try
+                {
+                    using JsonDocument inner = JsonDocument.Parse(raw);
+                    if (inner.RootElement.ValueKind == JsonValueKind.Object
+                        && inner.RootElement.TryGetProperty("error", out JsonElement innerError))
+                    {
+                        if (innerError.ValueKind == JsonValueKind.String)
+                            raw = innerError.GetString() ?? raw;
+                        else if (innerError.ValueKind == JsonValueKind.Object
+                            && innerError.TryGetProperty("message", out JsonElement innerMessage)
+                            && innerMessage.ValueKind == JsonValueKind.String)
+                            raw = innerMessage.GetString() ?? raw;
+                    }
+                }
+                catch (JsonException) { }
+                raw = Regex.Replace(raw, @"\s+", " ").Trim();
+                if (raw.Length > 160)
+                    raw = raw[..160].TrimEnd() + "...";
+                if (raw.Length == 0)
+                    return string.Empty;
+                return provider.Length > 0 ? provider + ": " + raw : raw;
+            }
+            catch (JsonException)
+            {
+                return string.Empty;
             }
         }
 

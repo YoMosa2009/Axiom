@@ -97,7 +97,7 @@ namespace Malx_AI
             AgentScopeDetailText.Text = _agentScopeEntireComputer
                 ? (_agentEnabled ? "Every folder on this computer is reachable." : "When on, every folder on this computer will be reachable.")
                 : string.IsNullOrWhiteSpace(_agentScopeFolder)
-                    ? "No folder chosen yet."
+                    ? $"No folder chosen: works in {DefaultAgentDrive}"
                     : _agentScopeFolder;
 
             bool auto = _agentApprovalMode == AgentApprovalMode.Auto;
@@ -847,9 +847,26 @@ namespace Malx_AI
         }
 
         private AgentScope BuildAgentScope() =>
-            _agentScopeEntireComputer || string.IsNullOrWhiteSpace(_agentScopeFolder)
-                ? (_agentScopeEntireComputer ? AgentScope.WholeComputer() : AgentScope.Folder(Directory.GetCurrentDirectory()))
-                : AgentScope.Folder(_agentScopeFolder);
+            _agentScopeEntireComputer
+                ? AgentScope.WholeComputer()
+                : AgentScope.Folder(UsingDefaultAgentDrive ? DefaultAgentDrive : _agentScopeFolder);
+
+        /// <summary>
+        /// The drive Windows is on (normally C:\), where Agent Access works when no folder has
+        /// been chosen. Owner, 2026-12-20: a new conversation refused to run ("needs a place to
+        /// work") although the badge said "This computer".
+        /// </summary>
+        internal static string DefaultAgentDrive
+        {
+            get
+            {
+                string? root = Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+                return string.IsNullOrWhiteSpace(root) ? @"C:\" : root;
+            }
+        }
+
+        /// <summary>No folder chosen and not the whole computer: the run works on <see cref="DefaultAgentDrive"/>.</summary>
+        private bool UsingDefaultAgentDrive => !_agentScopeEntireComputer && string.IsNullOrWhiteSpace(_agentScopeFolder);
 
         /// <summary>
         /// Runs an agent turn, then keeps going with anything the user sent that the run did not
@@ -903,12 +920,6 @@ namespace Malx_AI
         /// </summary>
         private async Task RunComputerAgentTurnCoreAsync(string userQuery)
         {
-            if (!_agentScopeEntireComputer && string.IsNullOrWhiteSpace(_agentScopeFolder))
-            {
-                AppendVisibleNotice("Agent Access needs a place to work: choose a folder in the Agent panel, or switch its scope to the entire computer.");
-                FinishAgentRunUi();
-                return;
-            }
 
             // Files the user attached (Axiom's copy and the original) and paths they typed in this
             // message may be read wherever they are, even outside the project folder or on another drive.
@@ -946,14 +957,15 @@ namespace Malx_AI
             systemPrompt += "\n\n" + AskUserPolicy.Instructions(BeginAskUserSession(capableModel: tier == AgentTier.Full));
             // A ranked map of the project's files and what they define (Aider's repo map), so the
             // model knows where to look. Built off the UI thread, capped at a few seconds.
-            int repoMapBudget = _agentScopeEntireComputer || string.IsNullOrWhiteSpace(scope.WorkingDirectory)
+            // A whole drive is not a project: no repo map or project notes for it.
+            int repoMapBudget = _agentScopeEntireComputer || UsingDefaultAgentDrive || string.IsNullOrWhiteSpace(scope.WorkingDirectory)
                 || string.Equals(AgentSettings.Read("agent_repo_map"), "off", StringComparison.OrdinalIgnoreCase)
                 ? 0
                 : RepoMap.BudgetFor(tier, BuildAgentCompactionPolicy(capability, string.Empty).ContextTokens);
             // The agent's own notes about this project from earlier sessions: the index every run,
             // a note only when the agent reads it. Not for small models or whole-computer scope.
             AgentMemoryStore? projectMemory = null;
-            if (tier == AgentTier.Full && !_agentScopeEntireComputer && !string.IsNullOrWhiteSpace(scope.WorkingDirectory)
+            if (tier == AgentTier.Full && !_agentScopeEntireComputer && !UsingDefaultAgentDrive && !string.IsNullOrWhiteSpace(scope.WorkingDirectory)
                 && !string.Equals(AgentSettings.Read("agent_project_memory"), "off", StringComparison.OrdinalIgnoreCase))
             {
                 try

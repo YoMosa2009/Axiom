@@ -10,6 +10,25 @@ public class OpenRouterProviderRoutingTests
     private static string[] Strings(JsonNode? node) => node!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
 
     [Fact]
+    public void AProviderFailureNamesTheProvidersOwnReasonAndWhenOnlyImagesFail()
+    {
+        // The body OpenRouter returned on 2026-12-20 for every Nvidia free model given an image.
+        const string body = "{\"error\":{\"message\":\"Provider returned error\",\"code\":503,\"metadata\":{\"raw\":\"{\\\"error\\\":{\\\"message\\\":\\\"content safety screening is temporarily unavailable\\\"}}\",\"provider_name\":\"Nvidia\",\"is_byok\":false}}}";
+
+        Assert.Equal("Nvidia: content safety screening is temporarily unavailable", OpenRouterChatService.ProviderErrorReason(body));
+        string withImage = OpenRouterChatService.ProviderUnavailableMessage("Hepha 2.5 Coder", body, requestHadImages: true);
+        Assert.Contains("(Nvidia: content safety screening is temporarily unavailable)", withImage);
+        Assert.Contains("plain text still works", withImage);
+        Assert.DoesNotContain("plain text", OpenRouterChatService.ProviderUnavailableMessage("Edios 1.5", body, requestHadImages: false));
+        // A plain-string reason, and bodies with no reason at all, read cleanly.
+        Assert.Equal("Google AI Studio: rate-limited upstream",
+            OpenRouterChatService.ProviderErrorReason("{\"error\":{\"metadata\":{\"raw\":\"rate-limited upstream\",\"provider_name\":\"Google AI Studio\"}}}"));
+        Assert.Equal("", OpenRouterChatService.ProviderErrorReason("<html>bad gateway</html>"));
+        Assert.Equal("OpenRouter provider for X is temporarily unavailable. Try again shortly or switch models.",
+            OpenRouterChatService.ProviderUnavailableMessage("X", "{}", requestHadImages: false));
+    }
+
+    [Fact]
     public void DefaultIsCheapestFirstWithFallbacksAndRequiredParameters()
     {
         JsonObject json = OpenRouterProviderRouting.FromEnvironment(_ => null).ToJson(0.18m, 0.72m);

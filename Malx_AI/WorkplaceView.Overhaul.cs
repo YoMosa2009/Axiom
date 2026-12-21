@@ -365,21 +365,23 @@ namespace Malx_AI
             {
                 WorkplaceProjectBadgeText.Text = scoped
                     ? WorkplaceSessionTitleGenerator.ShortProjectLabel(_agentScopeFolder)
-                    : "This computer";
+                    : _agentScopeEntireComputer ? "This computer" : DefaultAgentDrive.TrimEnd('\\') + " drive";
             }
 
             if (WorkplaceProjectBadgeButton != null)
             {
                 WorkplaceProjectBadgeButton.ToolTip = scoped
                     ? $"Strictly confined to: {_agentScopeFolder}"
-                    : "Unscoped (click Select Project to confine the model to a folder)";
+                    : _agentScopeEntireComputer
+                        ? "Unscoped (click Select Project to confine the model to a folder)"
+                        : $"No folder chosen, so the model works in {DefaultAgentDrive} (click Select Project to confine it to a folder)";
             }
 
             if (SelectProjectCurrentPathText != null)
             {
                 SelectProjectCurrentPathText.Text = scoped
                     ? _agentScopeFolder
-                    : "Not restricted yet (This computer)";
+                    : _agentScopeEntireComputer ? "Not restricted (This computer)" : $"{DefaultAgentDrive} (no folder chosen)";
             }
         }
 

@@ -110,6 +110,11 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
   run ("Thought 2 times, Edited 1 file, Ran 3 commands") and opens to a row per step, each with an icon for its
   kind (thinking, command, file read, edit, search, web). Thinking rows open to that step's thinking, and the
   list can be opened and closed while the model works and after it finishes.
+- **Workplace works on the C: drive when no folder is chosen.** A new conversation no longer stops with
+  "Agent Access needs a place to work"; with no project folder selected, the agent works in the Windows drive
+  (normally C:\\). Choose a folder to confine it, or the whole computer to go further.
+- **Clearer errors when a model's provider fails.** The message now includes the provider's own reason and says
+  when the failure came on a request with an image, since some providers fail on images while text still works.
 - **Hepha 2.5 Coder and Edios 1.5 run on models that are up, and both read images.** Hepha's model (NVIDIA
   Nemotron 3 Ultra, free) had stopped answering on OpenRouter, and Edios's (Google Gemma 4 31B, free) kept being
   rate-limited. Hepha now runs on NVIDIA Nemotron 3.5 Super VL and Edios on Google Gemma 4 26B A4B, both free.
