@@ -100,20 +100,56 @@ public sealed class UpdateApplyServiceTests
     // session hit traced back to exactly that -- these cases confirm the path-matching that
     // decides what gets killed is neither too broad (kills the process we were told to leave
     // alone) nor too narrow (misses the process actually sitting at the installed path).
-    private static Process StartSleepingPowerShell(TimeSpan duration)
+    // Each test runs its own uniquely named copy of ping.exe. TerminateOtherInstancesAtPath kills
+    // every process with the given name at the given path, so pointing it at the system's
+    // powershell.exe (as these tests once did) also killed unrelated PowerShell processes: other
+    // tests' agent commands running in parallel (seen in CI as exit code -1 with no output), and
+    // the developer's own shells.
+    private sealed class Sleeper : IDisposable
     {
-        string executable = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.System),
-            "WindowsPowerShell", "v1.0", "powershell.exe");
-        var process = Process.Start(new ProcessStartInfo
+        private readonly string _folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"AxiomUpdateSleeper-{Guid.NewGuid():N}");
+
+        public Sleeper(TimeSpan duration)
         {
-            FileName = executable,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            ArgumentList = { "-NoProfile", "-Command", $"Start-Sleep -Seconds {duration.TotalSeconds}" }
-        })!;
-        Thread.Sleep(250);
-        return process;
+            Directory.CreateDirectory(_folder);
+            Name = $"AxiomUpdateTestSleeper{Guid.NewGuid():N}";
+            ExecutablePath = System.IO.Path.Combine(_folder, Name + ".exe");
+            File.Copy(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "PING.EXE"), ExecutablePath);
+            Process = Process.Start(new ProcessStartInfo
+            {
+                FileName = ExecutablePath,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                ArgumentList = { "-n", ((int)duration.TotalSeconds + 1).ToString(), "127.0.0.1" }
+            })!;
+            Thread.Sleep(250);
+        }
+
+        public string Name { get; }
+        public string ExecutablePath { get; }
+        public Process Process { get; }
+
+        public void Dispose()
+        {
+            try
+            {
+                if (!Process.HasExited)
+                {
+                    Process.Kill(entireProcessTree: true);
+                    Process.WaitForExit(5000);
+                }
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            Process.Dispose();
+            for (int attempt = 0; attempt < 25 && Directory.Exists(_folder); attempt++)
+            {
+                try { Directory.Delete(_folder, recursive: true); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Thread.Sleep(200); }
+            }
+        }
     }
 
     [Fact]
@@ -122,24 +158,13 @@ public sealed class UpdateApplyServiceTests
         if (!OperatingSystem.IsWindows())
             return;
 
-        using Process process = StartSleepingPowerShell(TimeSpan.FromSeconds(30));
-        try
-        {
-            Assert.False(process.HasExited);
+        using var sleeper = new Sleeper(TimeSpan.FromSeconds(30));
+        Assert.False(sleeper.Process.HasExited);
 
-            UpdateApplyService.TerminateOtherInstancesAtPath(
-                process.MainModule!.FileName,
-                excludeProcessId: -1,
-                "powershell");
+        UpdateApplyService.TerminateOtherInstancesAtPath(sleeper.ExecutablePath, excludeProcessId: -1, sleeper.Name);
 
-            process.WaitForExit(5000);
-            Assert.True(process.HasExited);
-        }
-        finally
-        {
-            if (!process.HasExited)
-                process.Kill(entireProcessTree: true);
-        }
+        sleeper.Process.WaitForExit(5000);
+        Assert.True(sleeper.Process.HasExited);
     }
 
     [Fact]
@@ -148,23 +173,12 @@ public sealed class UpdateApplyServiceTests
         if (!OperatingSystem.IsWindows())
             return;
 
-        using Process process = StartSleepingPowerShell(TimeSpan.FromSeconds(5));
-        try
-        {
-            Assert.False(process.HasExited);
+        using var sleeper = new Sleeper(TimeSpan.FromSeconds(5));
+        Assert.False(sleeper.Process.HasExited);
 
-            UpdateApplyService.TerminateOtherInstancesAtPath(
-                process.MainModule!.FileName,
-                excludeProcessId: process.Id,
-                "powershell");
+        UpdateApplyService.TerminateOtherInstancesAtPath(sleeper.ExecutablePath, excludeProcessId: sleeper.Process.Id, sleeper.Name);
 
-            Assert.False(process.HasExited);
-        }
-        finally
-        {
-            if (!process.HasExited)
-                process.Kill(entireProcessTree: true);
-        }
+        Assert.False(sleeper.Process.HasExited);
     }
 
     [Fact]
@@ -173,22 +187,11 @@ public sealed class UpdateApplyServiceTests
         if (!OperatingSystem.IsWindows())
             return;
 
-        using Process process = StartSleepingPowerShell(TimeSpan.FromSeconds(5));
-        try
-        {
-            Assert.False(process.HasExited);
+        using var sleeper = new Sleeper(TimeSpan.FromSeconds(5));
+        Assert.False(sleeper.Process.HasExited);
 
-            UpdateApplyService.TerminateOtherInstancesAtPath(
-                @"C:\some\other\install\dir\Malx_AI.exe",
-                excludeProcessId: -1,
-                "powershell");
+        UpdateApplyService.TerminateOtherInstancesAtPath(@"C:\some\other\install\dir\Malx_AI.exe", excludeProcessId: -1, sleeper.Name);
 
-            Assert.False(process.HasExited);
-        }
-        finally
-        {
-            if (!process.HasExited)
-                process.Kill(entireProcessTree: true);
-        }
+        Assert.False(sleeper.Process.HasExited);
     }
 }
