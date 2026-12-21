@@ -3211,7 +3211,7 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="AppVersionLabel" Text="Version 1.17.0" FontSize="10" Foreground="{DynamicResource DarkSecondaryBrush}" FontFamily="{DynamicResource AppUiFont}" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                                    <TextBlock x:Name="AppVersionLabel" Text="Version 1.18.0" FontSize="10" Foreground="{DynamicResource DarkSecondaryBrush}" FontFamily="{DynamicResource AppUiFont}" VerticalAlignment="Center" HorizontalAlignment="Left"/>
                                     <Button Grid.Column="1" Content="Done" Click="Settings_Click" Height="32" Style="{StaticResource PremiumButtonStyle}" FontSize="12" HorizontalAlignment="Right" MinWidth="96" Padding="18,0"/>
                                 </Grid>
                             </Border>

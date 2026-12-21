@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [V1.18.0] - 2026-12-21
 
 Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
 
