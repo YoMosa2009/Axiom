@@ -200,19 +200,25 @@ namespace Malx_AI
             new(
                 AliasId: Edios15ModelId,
                 AliasLabel: Edios15ModelLabel,
-                PrimaryApiModelId: "google/gemma-4-31b-it:free",
+                // 2026-12-20: Gemma 4 31B (free) kept returning 429 "rate-limited upstream".
+                // Gemma 4 26B A4B has its own limits, 100% uptime over the last day, and images.
+                PrimaryApiModelId: "google/gemma-4-26b-a4b-it:free",
                 AlternativeApiModelIds: [],
                 IsCodeSpecialized: false,
                 ApproximateContextWindowTokens: 262144,
-                DefaultMaxCompletionTokens: 8192),
+                DefaultMaxCompletionTokens: 8192,
+                KnownImageInput: true),
             new(
                 AliasId: Hepha25CoderModelId,
                 AliasLabel: Hepha25CoderModelLabel,
-                PrimaryApiModelId: "nvidia/nemotron-3-ultra-550b-a55b:free",
+                // 2026-12-20: Nemotron 3 Ultra (free) had 0% uptime on OpenRouter over the last day
+                // and took no images. Nemotron 3.5 Super VL codes, takes images, ~95% uptime.
+                PrimaryApiModelId: "nvidia/nemotron-3.5-super-vl:free",
                 AlternativeApiModelIds: [],
                 IsCodeSpecialized: true,
                 ApproximateContextWindowTokens: 1000000,
-                DefaultMaxCompletionTokens: 16384),
+                DefaultMaxCompletionTokens: 16384,
+                KnownImageInput: true),
             new(
                 AliasId: DeepSeekV4F1017ModelId,
                 AliasLabel: DeepSeekV4F1017ModelLabel,
@@ -3541,9 +3547,12 @@ namespace Malx_AI
                     IsCustomEndpoint: true);
             }
 
+            // A name of a profile first: Hepha 2.5 Coder and Workplace's default share an API model
+            // (Nemotron 3.5 Super VL), so a lookup by API id must not shadow either profile's name.
             return AllKnownModelProfiles.FirstOrDefault(profile =>
-                string.Equals(profile.AliasId, normalized, StringComparison.OrdinalIgnoreCase)
-                || profile.AllApiModelIds.Any(apiModelId => string.Equals(apiModelId, normalized, StringComparison.OrdinalIgnoreCase)));
+                    string.Equals(profile.AliasId, normalized, StringComparison.OrdinalIgnoreCase))
+                ?? AllKnownModelProfiles.FirstOrDefault(profile =>
+                    profile.AllApiModelIds.Any(apiModelId => string.Equals(apiModelId, normalized, StringComparison.OrdinalIgnoreCase)));
         }
 
         private static IEnumerable<OpenRouterModelProfile> AllKnownModelProfiles => SupportedModelProfiles.Concat(WorkplaceOnlyModelProfiles);

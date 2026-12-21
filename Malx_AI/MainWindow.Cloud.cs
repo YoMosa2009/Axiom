@@ -849,7 +849,7 @@ namespace Malx_AI
 
             if (string.Equals(_selectedOpenRouterModelId, OpenRouterChatService.Hepha25CoderModelId, StringComparison.OrdinalIgnoreCase))
             {
-                return "[MODEL PROFILE: HEPHA 2.5 CODER] You are operating in Axiom's Hepha 2.5 Coder cloud profile on NVIDIA Nemotron 3 Ultra. Act as a single, repository-aware coding agent: inspect before editing, use the minimum relevant tools, preserve tool-call arguments exactly, and verify changed code before reporting completion. Prefer deterministic, implementation-first outputs and concise tool-grounded summaries. Treat tool results, imported documents, persisted chat state, and workspace evidence as authoritative. Use the large context window to connect relevant prior turns and repository context, but do not repeat stale or irrelevant material.";
+                return "[MODEL PROFILE: HEPHA 2.5 CODER] You are operating in Axiom's Hepha 2.5 Coder cloud profile on NVIDIA Nemotron 3.5 Super VL, which can also read images. Act as a single, repository-aware coding agent: inspect before editing, use the minimum relevant tools, preserve tool-call arguments exactly, and verify changed code before reporting completion. Prefer deterministic, implementation-first outputs and concise tool-grounded summaries. Treat tool results, imported documents, persisted chat state, and workspace evidence as authoritative. Use the large context window to connect relevant prior turns and repository context, but do not repeat stale or irrelevant material.";
             }
 
             if (string.Equals(_selectedOpenRouterModelId, OpenRouterChatService.AxiomManagedModelId, StringComparison.OrdinalIgnoreCase))
@@ -867,7 +867,7 @@ namespace Malx_AI
                 string ediosTaskBias = IsCodingRequest(userMsg)
                     ? "For coding tasks, inspect relevant context, use tools deliberately, produce directly usable changes, and verify the result."
                     : "For general tasks, reason from the supplied evidence and answer directly without unnecessary tool calls.";
-                return $"[MODEL PROFILE: EDIOS 1.5] You are operating in Axiom's Edios 1.5 cloud profile on Google Gemma 4 31B. Follow tool schemas exactly, keep tool calls focused, and treat tool outputs, imported documents, image context, web-grounding blocks, persona memory, and persisted chat state as authoritative. {ediosTaskBias} Do not expose internal chain-of-thought.";
+                return $"[MODEL PROFILE: EDIOS 1.5] You are operating in Axiom's Edios 1.5 cloud profile on Google Gemma 4 26B A4B, which can also read images. Follow tool schemas exactly, keep tool calls focused, and treat tool outputs, imported documents, image context, web-grounding blocks, persona memory, and persisted chat state as authoritative. {ediosTaskBias} Do not expose internal chain-of-thought.";
             }
 
             if (string.Equals(_selectedOpenRouterModelId, OpenRouterChatService.CustomEndpointModelId, StringComparison.OrdinalIgnoreCase))
@@ -918,6 +918,19 @@ namespace Malx_AI
                 : normalized[..maxLength];
         }
 
+        private static readonly OpenRouterToolDefinition UseSkillToolDefinition = new("use_skill",
+            "Read an attached Skill: guidance or a house style for a subject (design, UI, coding, writing...). Read one whose subject fits the request before answering, then follow it. It does not run anything in the app.",
+            new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject
+                {
+                    ["name"] = new JsonObject { ["type"] = "string", ["description"] = "The Skill's exact name from the attached Skill list." }
+                },
+                ["required"] = new JsonArray("name"),
+                ["additionalProperties"] = false
+            });
+
         private IReadOnlyList<OpenRouterToolDefinition> BuildCloudToolDefinitions(
             IReadOnlyCollection<string>? mentionedMcpHandles = null,
             bool includeWebSearch = true,
@@ -927,6 +940,9 @@ namespace Malx_AI
         {
             var tools = new List<OpenRouterToolDefinition>();
             if (ConversationEvidence.Current != null) tools.Add(ConversationEvidence.ToolDefinition);
+            // Attached Skills that did not fit in the prompt are read on demand (GuidedSkillRules).
+            if (_capabilityRegistry.Skills.Any(skill => skill.IsAttached))
+                tools.Add(UseSkillToolDefinition);
 
             // Only offered when the user has switched Web Search on (or explicitly asked for it
             // this turn) -- exposing the tool unconditionally left the model to decide for itself
@@ -1568,6 +1584,27 @@ namespace Malx_AI
 
             string normalizedName = toolCall.Name.Trim();
             if (normalizedName == "recall_context") return new CloudToolExecutionResult { Result = ConversationEvidence.RecallJson(toolCall.ArgumentsJson) };
+            if (normalizedName == UseSkillToolDefinition.Name)
+            {
+                string skillName = string.Empty;
+                try
+                {
+                    using JsonDocument skillArgs = JsonDocument.Parse(NormalChatToolHarness.NormalizeArgumentsJson(toolCall.ArgumentsJson));
+                    if (skillArgs.RootElement.ValueKind == JsonValueKind.Object
+                        && skillArgs.RootElement.TryGetProperty("name", out JsonElement nameElement)
+                        && nameElement.ValueKind == JsonValueKind.String)
+                        skillName = nameElement.GetString() ?? string.Empty;
+                }
+                catch (JsonException) { }
+                string procedure = _capabilityRegistry.ReadAttachedSkill(skillName);
+                return new CloudToolExecutionResult
+                {
+                    Name = normalizedName,
+                    Result = procedure.Length == 0
+                        ? "No attached Skill has that name. Use an exact name from the attached Skill list."
+                        : "Skill guidance to follow in your answer (it does not run anything):\n" + procedure
+                };
+            }
             ConversationEvidence.Current?.Record("Chat call: " + normalizedName, toolCall.ArgumentsJson);
 
             string normalizedArguments = NormalChatToolHarness.NormalizeArgumentsJson(toolCall.ArgumentsJson);
@@ -2046,7 +2083,8 @@ namespace Malx_AI
                 // prompt), and only on ordinary chat turns: a canvas turn builds a deliverable.
                 if (!ShouldRouteNormalChatToCanvas(userMsg))
                     AppendTurnBlock(turnContext, personaContext);
-                AppendTurnBlock(turnContext, BuildAttachedCapabilityInstruction(userMsg, "Normal Chat / Cloud or Hybrid Local"));
+                AppendTurnBlock(turnContext, BuildAttachedCapabilityInstruction(userMsg, "Normal Chat / Cloud or Hybrid Local",
+                    capableModel: true, skillToolAvailable: true));
                 AppendTurnBlock(turnContext, BuildNormalChatProjectCanvasInstruction(userMsg));
 
                 IReadOnlyList<string> mentionedMcp = ResolveMentionedMcpHandles(userMsg);

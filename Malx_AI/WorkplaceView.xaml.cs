@@ -4492,10 +4492,14 @@ namespace Malx_AI
         private string ComposeCouncilSystemPrompt(string systemPrompt, CouncilRole role, CouncilRunContext? context, int documentCharBudget)
         {
             string prompt = (systemPrompt ?? string.Empty).Trim();
+            // Council and Single Model have no use_skill tool, so a model that can judge Skills gets
+            // them in the prompt; before, it saw only their names and could not use them at all.
+            bool capableModel = IsBuilderCapableOfGuidedSkills();
             string capabilityInstruction = AxiomCapabilityRegistry.Shared.BuildSystemInstruction(
                 context?.UserPrompt ?? string.Empty,
                 "Workplace / Council or Single Model",
-                includeMatchedSkills: false);
+                includeMatchedSkills: capableModel,
+                capableModel: capableModel);
             if (!string.IsNullOrWhiteSpace(capabilityInstruction))
                 prompt = string.IsNullOrWhiteSpace(prompt) ? capabilityInstruction : prompt + "\n\n" + capabilityInstruction;
 

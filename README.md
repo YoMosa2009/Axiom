@@ -85,8 +85,8 @@ a new chat, Ctrl+K searches chats, and Ctrl+/ lists every shortcut.
 
 | Profile | Model | Use |
 |---|---|---|
-| **Edios 1.5** | Google Gemma 4 31B (free) | General chat, documents, tools |
-| **Hepha 2.5 Coder** | NVIDIA Nemotron 3 Ultra (free) | Coding |
+| **Edios 1.5** | Google Gemma 4 26B A4B (free) | General chat, documents, tools, images |
+| **Hepha 2.5 Coder** | NVIDIA Nemotron 3.5 Super VL (free) | Coding, images |
 | **DeepSeek V4F 1017** | DeepSeek V4.1 Flash 1017 (your OpenRouter key) | Long context, vision |
 | **DeepSeek 4.1F-1017** | DeepSeek V4.1 Flash 1017 (Axiom Cloud subscription) | Everything, no key needed |
 | **Nemotron 3.5 Super VL** | NVIDIA Nemotron 3.5 Super VL (free) | Workplace's default cloud model |

@@ -3269,7 +3269,10 @@ namespace Malx_AI
                 if (!useSubOneBMode && smallCanvasPlan == null && !ShouldRouteNormalChatToCanvas(userMsg))
                     effectiveSystemPrompt = AppendSystemInstruction(effectiveSystemPrompt, personaContext);
 
-                string capabilityInstruction = BuildAttachedCapabilityInstruction(userMsg, "Normal Chat / Local");
+                // A 10B+ local model weighs Skills by subject like a cloud model; smaller ones keep
+                // the keyword-matched procedures.
+                string capabilityInstruction = BuildAttachedCapabilityInstruction(userMsg, "Normal Chat / Local",
+                    capableModel: localCapability.SizeClass == LocalModelSizeClass.TenBPlus);
                 if (!string.IsNullOrWhiteSpace(capabilityInstruction))
                     effectiveSystemPrompt += "\n\n" + capabilityInstruction;
                 string projectCanvasInstruction = smallCanvasPlan != null

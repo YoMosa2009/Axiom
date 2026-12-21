@@ -221,6 +221,7 @@ namespace Malx_AI.Agent
                 "run_java" => "Running Java to check the code",
                 "calculate" => Argument("expression") is { Length: > 0 } expression ? "Calculating " + Clip(expression, 60) : "Calculating",
                 "recall_context" => "Looking back at earlier parts of the conversation",
+                "use_skill" => Argument("name") is { Length: > 0 } skill ? "Reading the " + Clip(skill, 60) + " Skill" : "Reading a Skill",
                 "" => "Working on it",
                 _ => "Using " + name.Replace('_', ' ')
             };

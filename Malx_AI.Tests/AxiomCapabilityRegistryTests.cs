@@ -56,6 +56,55 @@ public sealed class AxiomCapabilityRegistryTests : IDisposable
     }
 
     [Fact]
+    public void ACapableModelGetsGuidanceSkillsBySubjectNotByExactWords()
+    {
+        // Owner request, 2026-12-20: a UI design Skill should reach the model when it builds an
+        // interface, even if the message never says "UI"; and it is knowledge, not an app action.
+        AxiomCapabilityRegistry registry = CreateRegistry();
+        AxiomSkillDefinition ui = registry.AddCustomSkill("Interface craft", "House style for any interface.",
+            "Use an 8px spacing grid and one accent colour.", "ui,interface");
+        AxiomSkillDefinition code = registry.AddCustomSkill("Code style", "How code is written here.",
+            "Name things by what they mean; no abbreviations.", "refactor");
+        registry.SetSkillAttached("pdf-studio", true);
+
+        string capable = registry.BuildSystemInstruction("Make me a landing page for my bakery", "Normal Chat / Cloud",
+            capableModel: true, skillToolAvailable: true);
+        string small = registry.BuildSystemInstruction("Make me a landing page for my bakery", "Normal Chat / Local");
+
+        Assert.Contains(AxiomCapabilityRegistry.GuidedSkillRules, capable);
+        Assert.Contains("8px spacing grid", capable);
+        Assert.Contains("no abbreviations", capable);
+        Assert.Contains("kind=\"guidance\"", capable);
+        // A deliverable Skill the request does not ask for is listed, not loaded.
+        Assert.DoesNotContain("<skill name=\"PDF Studio\"", capable);
+        Assert.Contains("PDF Studio (deliverable)", capable);
+        // Smaller models keep the old keyword behaviour: no matching word, no procedure.
+        Assert.DoesNotContain("8px spacing grid", small);
+        Assert.DoesNotContain(AxiomCapabilityRegistry.GuidedSkillRules, small);
+    }
+
+    [Fact]
+    public void SkillsThatDoNotFitAreListedForUseSkillWithTheLikelyOnesNamed()
+    {
+        AxiomCapabilityRegistry registry = CreateRegistry();
+        for (int i = 0; i < 6; i++)
+            registry.AddCustomSkill($"Big skill {i}", "Long guidance.", new string('x', 4_000) + $" end{i}", i == 5 ? "bakery" : "zzz");
+
+        string capable = registry.BuildSystemInstruction("A page for my bakery", "Normal Chat / Cloud",
+            capableModel: true, skillToolAvailable: true);
+        string agent = registry.BuildSystemInstruction("A page for my bakery", "Workplace Agent",
+            includeMatchedSkills: false, capableModel: true, skillToolAvailable: true);
+
+        // The one whose words match is loaded first; the rest that do not fit are listed.
+        Assert.Contains(" end5", capable);
+        Assert.Contains("read one with use_skill", capable);
+        Assert.True(capable.Length < 20_000);
+        // The agent reads Skills on demand and is told which look relevant.
+        Assert.DoesNotContain(" end5", agent);
+        Assert.Contains("Likely relevant to this request: Big skill 5.", agent);
+    }
+
+    [Fact]
     public void WebResearchPlugin_ActivatesOnlyForRelevantRequests()
     {
         AxiomCapabilityRegistry registry = CreateRegistry();

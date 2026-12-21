@@ -393,12 +393,17 @@ This turn asks for a visual or document deliverable that Axiom shows in Project 
             if (_normalProjectCanvasWide)
                 return GetNormalProjectCanvasExpandedWidth();
 
-            double proportional = Math.Clamp(available * 0.40, 320, 640);
-            return Math.Max(300, Math.Min(proportional, Math.Max(300, available - 470)));
+            // Owner, 2026-12-20: the side canvas was too wide (40% of the chat, up to 640 px). It is
+            // a preview beside the chat; Expand gives it the room for real work.
+            double proportional = Math.Clamp(available * 0.30, 300, NormalProjectCanvasSideMaxWidth);
+            return Math.Max(280, Math.Min(proportional, Math.Max(280, available - 520)));
         }
 
         // Expanded: the canvas takes most of the chat view, leaving a narrow chat column.
         private bool _normalProjectCanvasWide;
+
+        /// <summary>Widest the side canvas gets when not expanded.</summary>
+        private const double NormalProjectCanvasSideMaxWidth = 460;
 
         private double GetNormalProjectCanvasExpandedWidth()
         {
@@ -411,7 +416,7 @@ This turn asks for a visual or document deliverable that Axiom shows in Project 
         private void NormalProjectCanvasExpand_Click(object sender, RoutedEventArgs e)
         {
             _normalProjectCanvasWide = !_normalProjectCanvasWide;
-            NormalProjectCanvasPane.MaxWidth = _normalProjectCanvasWide ? double.PositiveInfinity : 680;
+            NormalProjectCanvasPane.MaxWidth = _normalProjectCanvasWide ? double.PositiveInfinity : NormalProjectCanvasSideMaxWidth;
             RefreshNormalProjectCanvasExpandButton();
             SetNormalProjectCanvasExpanded(true, animated: true);
             if (_normalProjectCanvasArtifact.SupportsPreview)

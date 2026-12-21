@@ -987,7 +987,9 @@ namespace Malx_AI
                     LogActivity("Agent Access: repo map skipped (the folder took too long to read).");
                 }
             }
-            string capabilities = _capabilityRegistry.BuildSystemInstruction(userQuery, "Workplace Agent", includeMatchedSkills: false);
+            string capabilities = _capabilityRegistry.BuildSystemInstruction(userQuery, "Workplace Agent", includeMatchedSkills: false,
+                capableModel: _isCloudModeEnabled || capability?.SizeClass == LocalModelSizeClass.TenBPlus,
+                skillToolAvailable: true);
             if (capabilities.Length > 0)
                 systemPrompt += "\n\n" + capabilities;
             if (!_isWebSearchEnabled)

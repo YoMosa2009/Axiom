@@ -147,6 +147,18 @@ namespace Malx_AI
         /// How much artifact authoring the Builder can be trusted with. Cloud Builders always get
         /// the full contract; a local one is measured from its own weights file.
         /// </summary>
+        /// <summary>Cloud, Hybrid Local, or a 10B+ local Builder: Skills are offered by subject.</summary>
+        private bool IsBuilderCapableOfGuidedSkills()
+        {
+            if (_isCloudModeEnabled)
+                return true;
+            string? builderPath = _council.TryGetValue(CouncilRole.Builder, out CouncilModelConfig? config)
+                ? config?.ModelPath
+                : null;
+            return !string.IsNullOrWhiteSpace(builderPath)
+                && LocalModelCapabilityProfile.FromModel(builderPath).SizeClass == LocalModelSizeClass.TenBPlus;
+        }
+
         private SkillCanvasTier ResolveBuilderCanvasTier()
         {
             if (_isCloudModeEnabled)

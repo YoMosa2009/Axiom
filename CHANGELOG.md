@@ -110,6 +110,16 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
   run ("Thought 2 times, Edited 1 file, Ran 3 commands") and opens to a row per step, each with an icon for its
   kind (thinking, command, file read, edit, search, web). Thinking rows open to that step's thinking, and the
   list can be opened and closed while the model works and after it finishes.
+- **Hepha 2.5 Coder and Edios 1.5 run on models that are up, and both read images.** Hepha's model (NVIDIA
+  Nemotron 3 Ultra, free) had stopped answering on OpenRouter, and Edios's (Google Gemma 4 31B, free) kept being
+  rate-limited. Hepha now runs on NVIDIA Nemotron 3.5 Super VL and Edios on Google Gemma 4 26B A4B, both free.
+- **Skills are used by judgement on capable models.** With a cloud, Hybrid Local or 10B+ local model, attached
+  Skills reach the model by subject rather than only when the message contains one of their words (a UI Skill
+  applies when it builds any interface), and the model is told that guidance Skills are knowledge to follow, not
+  app actions. Skills that do not fit in the prompt can be read with a new use_skill tool in Normal Chat.
+  Workplace Single Model now gets the Skills themselves, not just their names. Smaller models are unchanged.
+- **A narrower Project Canvas beside Normal Chat.** The side panel takes about 30% of the chat (at most 460 px)
+  instead of 40% (up to 640 px). Expand still gives it most of the window.
 - **Screenshots no longer slow down the next step on Hybrid Local.** Each new screenshot used to make Axiom
   drop an older one from the conversation, which changed its middle, so a self-hosted server had to read
   everything after that point again (steps of up to 7.5 minutes on a 30B model). Up to 4 screenshots now stay
