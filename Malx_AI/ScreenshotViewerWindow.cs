@@ -306,8 +306,11 @@ namespace Malx_AI
         {
             _undoButton.IsEnabled = _ink.Strokes.Count > 0;
             _redoButton.IsEnabled = _redo.Count > 0;
-            _undoButton.Opacity = _undoButton.IsEnabled ? 1 : 0.4;
-            _redoButton.Opacity = _redoButton.IsEnabled ? 1 : 0.4;
+            // Unavailable (nothing to undo or redo yet) reads as dimmed, not as a blank grey tile.
+            _undoButton.Opacity = _undoButton.IsEnabled ? 1 : 0.55;
+            _redoButton.Opacity = _redoButton.IsEnabled ? 1 : 0.55;
+            _undoButton.ToolTip = _undoButton.IsEnabled ? "Undo (Ctrl+Z)" : "Undo (nothing to undo yet)";
+            _redoButton.ToolTip = _redoButton.IsEnabled ? "Redo (Ctrl+Y)" : "Redo (available after you undo)";
             _doneButton.Visibility = _ink.Strokes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
