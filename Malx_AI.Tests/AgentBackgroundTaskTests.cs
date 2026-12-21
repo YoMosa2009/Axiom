@@ -158,8 +158,13 @@ namespace Malx_AI.Tests
             }
             finally
             {
-                if (Directory.Exists(tempDir))
-                    Directory.Delete(tempDir, recursive: true);
+                // Same as above: under load the shell holds its folder a little longer.
+                for (int attempt = 0; attempt < 25 && Directory.Exists(tempDir); attempt++)
+                {
+                    try { Directory.Delete(tempDir, recursive: true); }
+                    catch (IOException) { await Task.Delay(200); }
+                    catch (UnauthorizedAccessException) { await Task.Delay(200); }
+                }
             }
         }
     }

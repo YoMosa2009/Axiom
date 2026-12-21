@@ -19,7 +19,8 @@ public sealed partial class AxiomAccountGatewayTests : IDisposable
     [Fact]
     public async Task RecoveredAccountKeepsItsPaidBalanceAndRenewsWithoutAffectingAnotherAccount()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        // A hang guard, not a speed check: the run took 30 s under a full test run plus a build.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         var mail = new MailFixture();
         var stripeFixture = new StripeFixture();
         var providerFixture = new ProviderFixture();
@@ -413,7 +414,7 @@ public sealed partial class AxiomAccountGatewayTests : IDisposable
     [Fact]
     public async Task AccountGatewaySubscriptionReportsModelLabelAndUsageThroughDesktopClient()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var mail = new MailFixture();
         var stripeFixture = new StripeFixture();
         var providerFixture = new ProviderFixture();

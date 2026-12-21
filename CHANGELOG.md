@@ -91,6 +91,11 @@ Faster, cheaper tool use, a free trial, and a reworked @ComputerUse.
 
 ### Fixed
 
+- **Follow-up messages in Workplace start faster on Hybrid Local and other servers that cache prompts.** The
+  project map moved out of the part of the prompt that stays the same, so your server reuses it instead of reading
+  the whole prompt again on every message (about 8 s instead of 16 to 20 s on a 30B model).
+- **The Workplace agent gets its "finish the whole task" instructions.** They were added too late to reach the
+  model, so it could stop early to report progress.
 - **Web search answers again when a search engine hangs.** DuckDuckGo stopped answering for a while, and Axiom
   waited out its full time on every search, so questions came back with "no usable results". Axiom now goes with
   the engines that answered and skips one that hangs for a few minutes.

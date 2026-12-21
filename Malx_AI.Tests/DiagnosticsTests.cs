@@ -158,7 +158,7 @@ public sealed partial class AxiomAccountGatewayTests
     [Fact]
     public async Task DiagnosticsEndpointAcceptsAnonymousBatchesWithoutSignIn()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         using var stripeHttp = new HttpClient(new StripeFixture());
         using var providerHttp = new HttpClient(new ProviderFixture());
         await using var gateway = AccountGateway.Create(

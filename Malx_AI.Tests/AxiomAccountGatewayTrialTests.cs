@@ -141,7 +141,7 @@ public sealed partial class AxiomAccountGatewayTests
     [Fact]
     public async Task DesktopStartsTheFreeTrialAndChatsThroughTheGateway()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var mail = new MailFixture();
         var stripeFixture = new StripeFixture();
         var providerFixture = new ProviderFixture();

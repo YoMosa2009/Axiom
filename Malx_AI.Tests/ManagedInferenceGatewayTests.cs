@@ -19,7 +19,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     [Fact]
     public async Task PaidSandboxInvoiceUnlocksRealTransportAndAccountsStreamOnce()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var stripe = new StripeTestWebhook("cus_fixture", "price_fixture", null, "bpc_fixture");
         using var stripeHttp = new HttpClient(new StripeInvoicesFixture());
         var upstream = new InferenceFixture(HttpStatusCode.OK, """
@@ -97,7 +97,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     [Fact]
     public async Task DetailedSubscriptionLinkSurfacesStructuredGatewayErrorWithoutBreakingSimpleOverload()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         await using var gateway = LocalGateway.Create(LocalToken, _database, port: 0);
         gateway.MapPost("/v1/subscription/checkout", () =>
             Microsoft.AspNetCore.Http.Results.Json(
@@ -124,7 +124,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     [InlineData(200, 409, true)]
     public async Task RejectionReleasesHoldAndAmbiguousOutcomePreservesIt(int upstreamStatus, int gatewayStatus, bool preserveHold)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var upstream = new InferenceFixture((HttpStatusCode)upstreamStatus, """{"id":"gen-fixture"}""", "application/json");
         using var openRouter = new HttpClient(upstream);
         await using var gateway = LocalGateway.Create(LocalToken, _database, port: 0,
@@ -146,7 +146,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     [Fact]
     public async Task UpstreamCapabilityRejectionReleasesHoldAndFailsFastWithProviderMessage()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var upstream = new InferenceFixture(
             HttpStatusCode.BadRequest,
             """{"error":{"message":"Provider returned error","code":400,"metadata":{"raw":"{\"error\":{\"message\":\"multimodal preprocessing error: unsupported format\"}}"}}}""",
@@ -184,7 +184,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     [Fact]
     public async Task RevokedManagedSessionSurfacesSignInRequiredWithoutRetryingAgent()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         await using var gateway = LocalGateway.Create(LocalToken, _database, port: 0);
         await gateway.StartAsync(timeout.Token);
         var desktop = new OpenRouterChatService();
@@ -281,7 +281,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     [Fact]
     public async Task ManagedEndpointStaysIndependentFromHybridCustomEndpointAndReadsSubscriptionUsage()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var desktop = new OpenRouterChatService();
         desktop.SetCustomEndpoint("http://127.0.0.1:8080/v1", "custom-token", OpenRouterChatService.CustomEndpointModelId);
         desktop.SetManagedEndpoint("https://staging.example.com/v1", "managed-token");
@@ -320,7 +320,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     [Fact]
     public async Task DynamicReservationUnlocksTailBalanceAndSizesImagesSafely()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var upstream = new InferenceFixture(HttpStatusCode.OK, """
             {"id":"gen-small-bal","choices":[{"message":{"content":"Done"}}],"usage":{"cost":0.00012,"prompt_tokens":40,"completion_tokens":12}}
             """, "application/json");
@@ -377,7 +377,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     [Fact]
     public async Task ManagedDesktopRequestsHonorReasoningOptInAndKeepToolsSchemaWhenDisablingToolCalls()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var upstream = new InferenceFixture(HttpStatusCode.OK, """
             data: {"id":"gen-cache-test","choices":[{"delta":{"content":"Synthesized"},"index":0}]}
 
@@ -507,7 +507,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     /// <summary>Runs several turns on one agent against the same canned stream; returns the last reply and each request's payload.</summary>
     private async Task<(AgentModelReply Reply, int Calls, List<string> Payloads)> RunAgentTurnsAgainst(string stream, AgentTurnLimits limits, int turns)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var upstream = new InferenceFixture(HttpStatusCode.OK, stream, "text/event-stream");
         using var openRouter = new HttpClient(upstream);
         await using var gateway = LocalGateway.Create(LocalToken, _database, port: 0,
@@ -661,7 +661,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
     {
         // Owner runs, 2026-12-17: at Medium thinking is already off on every request and the model
         // reasoned at length anyway, so "switch thinking off" alone changed nothing.
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var upstream = new InferenceFixture(HttpStatusCode.OK, ReasoningOnlyStream(6, 600), "text/event-stream");
         using var openRouter = new HttpClient(upstream);
         await using var gateway = LocalGateway.Create(LocalToken, _database, port: 0,
@@ -719,7 +719,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
             await context.Response.WriteAsync(stream);
         });
         await app.StartAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var desktop = new OpenRouterChatService();
         desktop.SetCustomEndpoint(new Uri(new Uri(app.Urls.Single()), "v1").AbsoluteUri, "local-key", "inkling-test");
         await desktop.RefreshCustomEndpointMetadataAsync(timeout.Token, force: true);
@@ -768,7 +768,7 @@ public sealed class ManagedInferenceGatewayTests : IDisposable
                 + "data: [DONE]\n\n");
         });
         await app.StartAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120)); // hang guard; full runs under load are slow
         var desktop = new OpenRouterChatService();
         desktop.SetCustomEndpoint(new Uri(new Uri(app.Urls.Single()), "v1").AbsoluteUri, "local-key", "vision-test", contextWindowTokens: 262_144, supportsImageInput: true);
         var agent = new CloudAgentModel(desktop, "vision-test", "Agent.", thinkingEnabled: false) { Delay = (_, _) => Task.CompletedTask };

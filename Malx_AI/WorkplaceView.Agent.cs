@@ -985,6 +985,11 @@ namespace Malx_AI
                     _ = BackendLogService.LogErrorAsync("Workplace.ProjectMemory", ex);
                 }
             }
+            // The map is ranked by this message, so it rides with the message rather than in the
+            // system prompt: a system prompt that changes every turn throws away the server's
+            // prompt cache. On Hybrid Local each follow-up re-read ~8k tokens (16-20 s) before
+            // this (found testing 2026-12-20).
+            string repoMapSection = string.Empty;
             if (repoMapBudget > 0)
             {
                 string mapRoot = scope.WorkingDirectory!;
@@ -995,7 +1000,7 @@ namespace Malx_AI
                     string map = await Task.Run(() => RepoMap.Build(mapRoot, userQuery, repoMapBudget, mapLimit.Token), mapLimit.Token);
                     if (map.Length > 0)
                     {
-                        systemPrompt += "\n\n" + RepoMap.PromptSection(map);
+                        repoMapSection = RepoMap.PromptSection(map);
                         LogActivity($"Agent Access: repo map ~{map.Length / 3} tokens in {mapClock.ElapsedMilliseconds} ms.");
                     }
                 }
@@ -1101,6 +1106,8 @@ namespace Malx_AI
             string standingRules = ConstraintLedger.BuildBlock(EarlierUserTurns(_chatHistory, userQuery));
             if (standingRules.Length > 0)
                 effectiveGoal = $"{effectiveGoal}\n\n{standingRules}";
+            if (repoMapSection.Length > 0)
+                effectiveGoal = $"{effectiveGoal}\n\n{repoMapSection}";
 
             const string runTitle = "Agent Access";
             AgentRunCard runCard = StartAgentRunCard(userQuery, runTitle);
@@ -1120,14 +1127,6 @@ namespace Malx_AI
             UpdateStageIndicator(CouncilRole.Builder, false, false, false);
 
             int observationChars = AgentObservationBudget(tier, capability);
-            IAgentModel model = BuildAgentModel(tier, systemPrompt, _chatHistory, observationChars);
-            if (!string.IsNullOrWhiteSpace(model.Unavailable))
-            {
-                CompleteAgentRunCard(runCard, model.Unavailable!);
-                FinishAgentRunUi();
-                return;
-            }
-
             int maxSteps = AgentPromptBuilder.MaxStepsFor(tier, EffortPolicy.Current, capability, _isCloudModeEnabled);
             bool onManagedSubscription = _isCloudModeEnabled && !_isHybridLocalCouncilSelected
                 && _openRouterChatService.IsManagedEndpointModel(GetEffectiveCouncilModelId());
@@ -1152,8 +1151,21 @@ namespace Malx_AI
                 turnPolicy = turnPolicy with { Autonomy = autonomy };
                 systemPrompt += "\n\n" + AgentAutonomy.Instructions;
             }
+            // Built only now: the model used to be built above this, so the work-to-completion
+            // instructions just added never reached it (found 2026-12-20).
+            IAgentModel model = BuildAgentModel(tier, systemPrompt, _chatHistory, observationChars);
+            if (!string.IsNullOrWhiteSpace(model.Unavailable))
+            {
+                CompleteAgentRunCard(runCard, model.Unavailable!);
+                FinishAgentRunUi();
+                return;
+            }
             if (turnPolicy.AnswerOnly)
                 maxSteps = Math.Min(maxSteps, AgentTurnPolicy.QuestionTurnSteps);
+            // A fingerprint of the system prompt: the same one turn after turn is what lets a
+            // server reuse its prompt cache.
+            _ = BackendLogService.LogEventAsync("Workplace.AgentPrompt",
+                $"systemChars:{systemPrompt.Length} systemHash:{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(systemPrompt)))[..12]} goalChars:{effectiveGoal.Length}");
             AgentCompactionPolicy compaction = BuildAgentCompactionPolicy(capability, systemPrompt);
             turnPolicy = turnPolicy with { Compaction = compaction, ObservationChars = observationChars };
             // The project's own build or type check before the run may finish (not at Light, which
