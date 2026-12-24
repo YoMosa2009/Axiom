@@ -11,7 +11,7 @@
 
 ### [⬇ Download Axiom for Windows](https://github.com/YoMosa2009/Axiom-Harness/releases/latest)
 
-Free with local models or your own key · Open source · Windows 10/11 (64-bit)
+Free with local models or your own key · Source available · Windows 10/11 (64-bit)
 
 [Getting started](#getting-started) · [Changelog](CHANGELOG.md) · [Privacy](PRIVACY.md) · [Terms](TERMS.md) · [Feedback](#feedback)
 
@@ -166,6 +166,6 @@ Third-party commercial use needs written permission; see
 <div align="center">
 
 Built by [YoMosa2009](https://github.com/YoMosa2009) ·
-[MalxLabs.work](https://malxlabs.work) · [Axiominference.work](https://axiominference.work/)
+[Axiominference.work](https://axiominference.work/)
 
 </div>
