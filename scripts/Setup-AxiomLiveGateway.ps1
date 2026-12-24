@@ -119,7 +119,7 @@ $caddy = (Get-Content -Raw (Join-Path $deployDir 'Caddyfile.template')).Replace(
 
 $setGh = (Read-Host -Prompt "`n4/4 Upload AXIOM_BUILTIN_MANAGED_GATEWAY_URL=$originInput/v1 to GitHub Actions secrets? [y/N]").Trim().ToLowerInvariant()
 if ($setGh -eq 'y') {
-    "$originInput/v1" | gh secret set AXIOM_BUILTIN_MANAGED_GATEWAY_URL --repo YoMosa2009/Axiom
+    "$originInput/v1" | gh secret set AXIOM_BUILTIN_MANAGED_GATEWAY_URL --repo YoMosa2009/Axiom-Harness
     if ($LASTEXITCODE -ne 0) { throw 'Failed to set AXIOM_BUILTIN_MANAGED_GATEWAY_URL secret on GitHub.' }
     Write-Host 'Updated GitHub secret AXIOM_BUILTIN_MANAGED_GATEWAY_URL.'
 }

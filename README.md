@@ -9,7 +9,7 @@
 ![.NET](https://img.shields.io/badge/.NET-10%20WPF-purple)
 ![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial-lightgrey)
 
-### [⬇ Download Axiom for Windows](https://github.com/YoMosa2009/Axiom/releases/latest)
+### [⬇ Download Axiom for Windows](https://github.com/YoMosa2009/Axiom-Harness/releases/latest)
 
 Free with local models or your own key · Open source · Windows 10/11 (64-bit)
 
@@ -100,7 +100,7 @@ asks you one short question when something unclear would change the outcome.
 ## Getting started
 
 1. Download **`Axiom-Setup-…-win-x64.exe`** from the
-   [latest release](https://github.com/YoMosa2009/Axiom/releases/latest) and run it. It installs
+   [latest release](https://github.com/YoMosa2009/Axiom-Harness/releases/latest) and run it. It installs
    for your account only, with no admin prompt. (Or download the `…-clean.zip`, extract the whole
    folder and run `Axiom Harness.exe`.)
 2. Windows may show **"Windows protected your PC"**, because Axiom isn't code-signed right now (see
@@ -131,7 +131,7 @@ unsigned app; it doesn't mean anything was found in Axiom.
 
 - **The code is public**, and GitHub builds, tests and packages every release from it with the
   [Release workflow](.github/workflows/release.yml). The logs are on the
-  [Actions](https://github.com/YoMosa2009/Axiom/actions) page.
+  [Actions](https://github.com/YoMosa2009/Axiom-Harness/actions) page.
 - **You can check your download.** The release page lists a SHA-256 digest for every file; in
   PowerShell, `Get-FileHash` on your download should print the same value.
 - **No admin rights.** Axiom installs only for your Windows account.
@@ -144,7 +144,7 @@ unsigned app; it doesn't mean anything was found in Axiom.
 
 - **In the app:** Settings › General › **Send feedback** (adds your app version and recent error
   lines; never your chats, files or keys).
-- **On GitHub:** [open an issue](https://github.com/YoMosa2009/Axiom/issues/new/choose). Issues are
+- **On GitHub:** [open an issue](https://github.com/YoMosa2009/Axiom-Harness/issues/new/choose). Issues are
   public, so leave out keys and personal files.
 - **By email:** malxshrouds@gmail.com
 

@@ -14,7 +14,7 @@ namespace Malx_AI
     /// </summary>
     public static class UpdateCheckService
     {
-        private const string LatestReleaseApiUrl = "https://api.github.com/repos/YoMosa2009/Axiom/releases/latest";
+        private const string LatestReleaseApiUrl = "https://api.github.com/repos/YoMosa2009/Axiom-Harness/releases/latest";
         private const long MaximumPackageBytes = 4L * 1024 * 1024 * 1024;
         private static readonly HttpClient Http = CreateClient();
 
