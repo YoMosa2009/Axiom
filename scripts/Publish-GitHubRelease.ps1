@@ -21,7 +21,7 @@
 [CmdletBinding()]
 param(
     [string]$OutputRoot = "F:\Axiom-Releases",
-    [string]$Repository = "YoMosa2009/Axiom",
+    [string]$Repository = "YoMosa2009/Axiom-Harness",
     [string]$TargetBranch = "main",
     [switch]$PackageOnly,
     [switch]$SkipTests,

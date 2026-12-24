@@ -11,7 +11,7 @@ Thanks for wanting to help. Bug fixes, small features, docs and tests are all we
 5. Only the maintainer can merge. A pull request may get change requests, be merged, or be
    closed if it doesn't fit the app's direction. Nothing reaches a release without that review.
 
-For anything bigger than a small fix, please [open an issue](https://github.com/YoMosa2009/Axiom/issues/new/choose)
+For anything bigger than a small fix, please [open an issue](https://github.com/YoMosa2009/Axiom-Harness/issues/new/choose)
 first so we can agree on the approach before you spend time on it.
 
 ## Building and testing
@@ -47,6 +47,6 @@ optional paid hosted or subscription services.
 
 ## Reporting problems
 
-- Bugs and ideas: [GitHub issues](https://github.com/YoMosa2009/Axiom/issues/new/choose), or
+- Bugs and ideas: [GitHub issues](https://github.com/YoMosa2009/Axiom-Harness/issues/new/choose), or
   **Settings → General → Send feedback** in the app.
 - Security problems: please report privately, see [SECURITY.md](SECURITY.md).

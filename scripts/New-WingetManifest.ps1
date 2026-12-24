@@ -27,7 +27,7 @@ $ErrorActionPreference = "Stop"
 $id = "YoMosa2009.Axiom"
 $schemaVersion = "1.9.0"
 $installerName = "Axiom-Setup-v$Version-win-x64.exe"
-$installerUrl = "https://github.com/YoMosa2009/Axiom/releases/download/v$Version/$installerName"
+$installerUrl = "https://github.com/YoMosa2009/Axiom-Harness/releases/download/v$Version/$installerName"
 $sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $InstallerPath).Hash.ToUpperInvariant()
 
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
@@ -70,12 +70,12 @@ PackageVersion: $Version
 PackageLocale: en-US
 Publisher: YoMosa2009
 PublisherUrl: https://github.com/YoMosa2009
-PublisherSupportUrl: https://github.com/YoMosa2009/Axiom/issues
+PublisherSupportUrl: https://github.com/YoMosa2009/Axiom-Harness/issues
 Author: Mosa
 PackageName: Axiom
-PackageUrl: https://github.com/YoMosa2009/Axiom
+PackageUrl: https://github.com/YoMosa2009/Axiom-Harness
 License: PolyForm Noncommercial 1.0.0
-LicenseUrl: https://github.com/YoMosa2009/Axiom/blob/main/LICENSE
+LicenseUrl: https://github.com/YoMosa2009/Axiom-Harness/blob/main/LICENSE
 Copyright: Copyright (c) 2026 Mosa (YoMosa2009)
 ShortDescription: A free, local-first AI assistant and agentic workspace for Windows.
 Description: |-
@@ -93,7 +93,7 @@ Tags:
 - gguf
 - agent
 - offline
-ReleaseNotesUrl: https://github.com/YoMosa2009/Axiom/releases/tag/v$Version
+ReleaseNotesUrl: https://github.com/YoMosa2009/Axiom-Harness/releases/tag/v$Version
 ManifestType: defaultLocale
 ManifestVersion: $schemaVersion
 "@

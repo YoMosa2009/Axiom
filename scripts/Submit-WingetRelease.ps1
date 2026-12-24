@@ -17,7 +17,7 @@
 param(
     [string]$Version = "",
     [string]$InstallerPath = "",
-    [string]$Repository = "YoMosa2009/Axiom",
+    [string]$Repository = "YoMosa2009/Axiom-Harness",
     [switch]$UpdateExisting,
     [switch]$ValidateOnly
 )

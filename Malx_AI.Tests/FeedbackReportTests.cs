@@ -137,7 +137,7 @@ namespace Malx_AI.Tests
         public void GitHubLinkOpensTheBugFormForAProblem()
         {
             var uri = FeedbackReportBuilder.BuildGitHubIssueUri(Submission("The app froze"), 2000);
-            Assert.StartsWith("https://github.com/YoMosa2009/Axiom/issues/new?template=bug_report.yml&title=", uri);
+            Assert.StartsWith("https://github.com/YoMosa2009/Axiom-Harness/issues/new?template=bug_report.yml&title=", uri);
             Assert.Contains("&what-happened=The%20app%20froze", uri);
             Assert.Contains("&version=1.9.15", uri);
         }

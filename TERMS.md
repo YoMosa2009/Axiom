@@ -23,7 +23,7 @@ These Terms govern your use of the optional **Axiom Cloud** paid subscription se
 
 ## 4. Availability & Changes
 - Upstream model inference is routed through third-party infrastructure providers. Occasional provider outages, latency spikes, or upstream rate limits may occur.
-- Terms, pricing, and included model configurations may be updated ahead of future billing renewals, with changes reflected in the app and at [github.com/YoMosa2009/Axiom](https://github.com/YoMosa2009/Axiom).
+- Terms, pricing, and included model configurations may be updated ahead of future billing renewals, with changes reflected in the app and at [github.com/YoMosa2009/Axiom-Harness](https://github.com/YoMosa2009/Axiom-Harness).
 
 ## 5. Support & Disputes
-For billing assistance or bug reports, open an issue at [github.com/YoMosa2009/Axiom/issues](https://github.com/YoMosa2009/Axiom/issues) (never post private keys, recovery keys, or payment details publicly) or review your Stripe receipt and Billing Portal.
+For billing assistance or bug reports, open an issue at [github.com/YoMosa2009/Axiom-Harness/issues](https://github.com/YoMosa2009/Axiom-Harness/issues) (never post private keys, recovery keys, or payment details publicly) or review your Stripe receipt and Billing Portal.

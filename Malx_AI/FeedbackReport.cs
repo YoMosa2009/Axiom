@@ -26,7 +26,7 @@ namespace Malx_AI
         public const int MaxMessageChars = 5000;
         public const int MaxLogLines = 40;
         public const int MaxLogChars = 4000;
-        public const string GitHubRepository = "YoMosa2009/Axiom";
+        public const string GitHubRepository = "YoMosa2009/Axiom-Harness";
 
         public static FeedbackReport Build(FeedbackSubmission submission)
         {

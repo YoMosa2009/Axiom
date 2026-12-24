@@ -30,4 +30,4 @@ If you sign in to **Axiom Cloud** in Settings → Cloud AI:
 ## 5. Data Removal & Contact
 - Remove local data anytime via **Settings → General → Reset all local app data**.
 - Sign out or manage subscription billing anytime in **Settings → Cloud AI**.
-- Questions or privacy requests can be submitted via [github.com/YoMosa2009/Axiom](https://github.com/YoMosa2009/Axiom) or [github.com/YoMosa2009/Axiom/security](https://github.com/YoMosa2009/Axiom/security).
+- Questions or privacy requests can be submitted via [github.com/YoMosa2009/Axiom-Harness](https://github.com/YoMosa2009/Axiom-Harness) or [github.com/YoMosa2009/Axiom-Harness/security](https://github.com/YoMosa2009/Axiom-Harness/security).

@@ -686,10 +686,10 @@ namespace Malx_AI
             => ShowSettingsPage("Usage");
 
         private void OpenTermsOfService_Click(object sender, RoutedEventArgs e)
-            => OpenExternalUrl("https://github.com/YoMosa2009/Axiom/blob/main/TERMS.md", "Terms of Service");
+            => OpenExternalUrl("https://github.com/YoMosa2009/Axiom-Harness/blob/main/TERMS.md", "Terms of Service");
 
         private void OpenPrivacyPolicy_Click(object sender, RoutedEventArgs e)
-            => OpenExternalUrl("https://github.com/YoMosa2009/Axiom/blob/main/PRIVACY.md", "Privacy Policy");
+            => OpenExternalUrl("https://github.com/YoMosa2009/Axiom-Harness/blob/main/PRIVACY.md", "Privacy Policy");
 
         private void OpenExternalUrl(string url, string label)
         {

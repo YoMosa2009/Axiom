@@ -7,7 +7,7 @@ and @ComputerUse), and it stores API keys on your computer. Security reports are
 
 Please **don't open a public issue**. Report it privately instead:
 
-- [Report a vulnerability](https://github.com/YoMosa2009/Axiom/security/advisories/new) on GitHub, or
+- [Report a vulnerability](https://github.com/YoMosa2009/Axiom-Harness/security/advisories/new) on GitHub, or
 - email **malxshrouds@gmail.com** with "Security" in the subject.
 
 Include what you found, how to reproduce it, and the Axiom version. You'll get a reply as soon
@@ -21,5 +21,5 @@ reporting.
 ## Verifying a download
 
 Official builds are published only on this repository's
-[Releases page](https://github.com/YoMosa2009/Axiom/releases). Axiom isn't code-signed yet, so
+[Releases page](https://github.com/YoMosa2009/Axiom-Harness/releases). Axiom isn't code-signed yet, so
 don't trust copies from anywhere else.
